@@ -2,6 +2,8 @@
 
 Расширение для [сервера Cargo XXL](https://github.com/IIeTp/cargo-xxl). На странице «Мои заказы» Pinduoduo выберите период, проверьте цены в юанях, статусы и трек-номера. Передайте выбранное на свой сервер или скачайте JSON. Для входа используется открытая вкладка магазина. Расширение не запрашивает доступ к cookies.
 
+[Политика конфиденциальности расширения](PRIVACY.md) · [Поддержка](https://github.com/IIeTp/cargo-xxl-extensions/issues)
+
 ## Установка из [релиза](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest)
 
 * Chromium — распакуйте CargoXXL-Chromium.zip, включите режим разработчика в chrome://extensions и нажмите «Загрузить распакованное расширение».
