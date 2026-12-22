@@ -30,8 +30,12 @@ def chromium(files):
     for size in (16, 24, 32, 48, 64, 128):
         icon = 'toolbar.svg' if size <= 32 else 'parcel.svg'
         name = f'icons/{size}.png'
+        # Chrome Web Store asks for 96px artwork on a transparent 128px canvas.
+        source = files[icon]
+        if size == 128:
+            source = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 128 128">' + source + b'</svg>'
         files[name] = subprocess.check_output(
-            ['rsvg-convert', '--width', str(size), '--height', str(size)], input=files[icon])
+            ['rsvg-convert', '--width', str(size), '--height', str(size)], input=source)
         icons[str(size)] = name
     manifest['icons'] = icons
     manifest['action']['default_icon'] = {k: v for k, v in icons.items() if int(k) <= 48}
