@@ -49,7 +49,9 @@ with TemporaryDirectory() as folder:
         for name, content in original.items():
             archive.writestr(name, json.dumps(manifest) if name == 'manifest.json' else content)
     check_package(tmp / 'new.zip', key, tmp / 'next', new_version, app_id)
-    for tag, identity in [('v' + new_version, app_id), ('v' + current, 'invalid')]:
+    other = tmp / 'other.pem'
+    subprocess.run(['openssl', 'genrsa', '-out', other, '2048'], check=True)
+    for tag, identity in [('v' + new_version, app_id), ('v' + current, linux.extension_id(other))]:
         try:
             linux.package(source, key, tmp / 'bad', tag, identity)
         except ValueError:

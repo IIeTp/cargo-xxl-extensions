@@ -70,6 +70,14 @@ jobs:
           set -euo pipefail
           tag="v$(jq -r .version firefox/manifest.json)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Once clients depend on the update feed, never silently drop or rotate it.
+          gh release view --json assets > "$RUNNER_TEMP/previous.json"
+          if jq -e '.assets[] | select(.name == "updates.xml")' "$RUNNER_TEMP/previous.json" >/dev/null; then
+            test -n "$EXTENSION_ID"
+            gh release download -p updates.xml -D "$RUNNER_TEMP"
+            previous_id=$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).find("{*}app").attrib["appid"])' "$RUNNER_TEMP/updates.xml")
+            test "$EXTENSION_ID" = "$previous_id"
+          fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             # One-time upgrade of the existing release. Preserve its original ZIPs.
             test -n "$EXTENSION_ID"
