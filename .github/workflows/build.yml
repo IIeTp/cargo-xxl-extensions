@@ -26,6 +26,7 @@ jobs:
           python3 sync-theme.py
           git diff --exit-code firefox/
           python3 extension/build.py
+          xvfb-run -a python3 tests/test-chrome-linux.py
           node tests/test-extension.mjs
           node tests/test-menu.mjs
           node tests/test-price.cjs

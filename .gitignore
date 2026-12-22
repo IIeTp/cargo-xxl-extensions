@@ -10,3 +10,6 @@ __pycache__/
 .env*
 /data/
 /backups/
+*.pem
+*.p12
+*.pfx
