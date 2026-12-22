@@ -1,4 +1,4 @@
-# Cargo XXL · Firefox и Chromium
+# Cargo XXL · Firefox, Google Chrome и Chromium
 
 Расширение для [сервера Cargo XXL](https://github.com/IIeTp/cargo-xxl). На странице «Мои заказы» Pinduoduo выберите период, проверьте цены в юанях, статусы и трек-номера. Передайте выбранное на свой сервер или скачайте JSON. Для входа используется открытая вкладка магазина. Расширение не запрашивает доступ к cookies.
 
@@ -6,32 +6,16 @@
 
 ## Установка через GitHub
 
-Постоянная ссылка для пользователей — [последний выпуск Cargo XXL](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest). Внизу страницы в разделе **Assets** выберите файл для своего браузера. Подписанные пакеты появляются после настройки подписи или проверки Mozilla. Архивы *Source code* предназначены для разработки.
+**[Как установить и настроить расширение](INSTALL.md)** · [Последний выпуск](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest)
 
-| Браузер | Файл в выпуске | Обновление |
+| Браузер | Что скачать | Как установить |
 | --- | --- | --- |
-| Google Chrome на Linux | `CargoXXL-Chrome-Linux.crx`, если доступен | Chrome проверяет GitHub Releases |
-| Chromium, Chrome, Edge на компьютере | [CargoXXL-Chromium.zip](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Chromium.zip) | Вручную |
-| Firefox 142+ на компьютере | `CargoXXL-Firefox.xpi` после одобрения Mozilla | Через Mozilla |
-| Firefox для временной проверки | [CargoXXL-Firefox.zip](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Firefox.zip) | До перезапуска браузера |
+| Mozilla Firefox 142+ | [CargoXXL-Firefox.zip](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Firefox.zip) | [Временно, до перезапуска](INSTALL.md#временная-установка-из-zip) |
+| Mozilla Firefox 142+ | `CargoXXL-Firefox.xpi` после одобрения Mozilla | [Постоянно, с обновлениями через Mozilla](INSTALL.md#постоянная-установка-из-xpi) |
+| Google Chrome на Windows и macOS, Chromium, Edge | [CargoXXL-Chromium.zip](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Chromium.zip) | [Из папки, с ручным обновлением](INSTALL.md#google-chrome) |
+| Google Chrome на Linux | [CargoXXL-Chrome-Linux.crx](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Chrome-Linux.crx) | [Из CRX, с проверкой обновлений на GitHub](INSTALL.md#установка-из-crx-на-linux) |
 
-### Chrome на Linux
-
-Скачайте подписанный CRX из **Assets**. Откройте `chrome://extensions`, включите «Режим разработчика» и перетащите скачанный файл на эту страницу. Подтвердите установку. Для перехода с распакованной версии сначала отключите её, чтобы две панели не работали одновременно. В новой установке может понадобиться снова выбрать адрес сервера.
-
-Chrome периодически запрашивает `updates.xml` из последнего выпуска. Файл указывает на CRX конкретной версии с тем же идентификатором. В обычных установках Chrome на Windows и macOS Google ограничивает распространение CRX вне магазина. Подробнее в [документации Chrome](https://developer.chrome.com/docs/extensions/how-to/distribute/host-on-linux).
-
-### Распакованная версия Chromium
-
-Распакуйте ZIP в постоянную папку, откройте `chrome://extensions` или `edge://extensions`, включите «Режим разработчика» и нажмите «Загрузить распакованное расширение». Выберите папку с `manifest.json`. Для обновления замените её содержимое новой версией и нажмите кнопку перезагрузки расширения. Обновите открытую страницу заказов.
-
-### Firefox
-
-После публикации доступна [страница дополнения Mozilla](https://addons.mozilla.org/firefox/addon/cargo-xxl/). Для установки из GitHub скачайте подписанный XPI и в `about:addons` нажмите шестерёнку → «Установить дополнение из файла». Если в выпуске есть только ZIP, распакуйте его и временно загрузите `manifest.json` через `about:debugging#/runtime/this-firefox`.
-
-### Подключение
-
-В меню расширения укажите адрес сервера (локально http://127.0.0.1:8777 или собственный HTTPS), проверьте подключение и войдите в Cargo XXL. Подтвердите импорт в приложении.
+После установки [подключите свой сервер и откройте заказы Pinduoduo](INSTALL.md#первое-подключение).
 
 ## Разработка
 
