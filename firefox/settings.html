@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Настройки · Cargo XXL</title>
+ <link rel="icon" href="parcel.svg" type="image/svg+xml">
+ <link rel="stylesheet" href="theme.css">
+ <link rel="stylesheet" href="menu.css">
+ <script src="server.js" defer></script>
+ <script src="settings.js" defer></script>
+</head>
+<body class="settings">
+ <header>
+  <img src="parcel.svg" width="40" height="40" alt="">
+  <strong>Cargo XXL</strong>
+  <span id="version"></span>
+ </header>
+ <main>
+  <h1>Подключение к серверу</h1>
+  <p>Расширение отправит выбранные заказы на этот сервер после твоего подтверждения.</p>
+  <form id="connection" novalidate>
+   <div class="line"><label for="server">Адрес Cargo XXL</label><button type="button" class="text" id="local">На этом компьютере</button></div>
+   <input type="url" id="server" autocomplete="off" spellcheck="false" autocapitalize="off" required maxlength="300" aria-describedby="hint result">
+   <p id="hint">Для удалённого сервера нужен HTTPS. Браузер запросит доступ к этому адресу.</p>
+   <div class="line buttons">
+    <button class="primary" type="submit" id="save">Сохранить</button>
+    <button class="secondary" type="button" id="test">Проверить связь</button>
+   </div>
+   <p id="result" role="status"></p>
+  </form>
+  <section>
+   <h2>Вход в Pinduoduo</h2>
+   <p>Если ты уже вошёл в Pinduoduo в этом браузере, открой «Мои заказы» в меню расширения.</p>
+   <a href="https://mobile.yangkeduo.com/login.html" target="_blank" rel="noopener noreferrer">Войти в Pinduoduo <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+  </section>
+ </main>
+</body>
+</html>

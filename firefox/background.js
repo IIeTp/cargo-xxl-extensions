@@ -1,0 +1,140 @@
+'use strict';
+// Order data and pending transfers only live in session memory.
+const memory=ext.storage.session,shop='https://mobile.yangkeduo.com';
+const jobKey=id=>'list-'+id,packetKey=id=>'packet-'+id;
+const read=async key=>(await memory.get(key))[key];
+const lifetime=45*60*1000;
+async function jobFor(tab){
+ const key=jobKey(tab),job=await read(key);
+ if(job&&Date.now()-job.time<lifetime)return job;
+ if(job)await memory.remove(key);
+ return null
+}
+// Ask an already authenticated Cargo tab for order numbers, dates and refresh flags only.
+async function planFor(origin){
+ if(!ext.tabs.query)return null;
+ const matches=CargoServer.access(origin).origins;
+ const tabs=await ext.tabs.query({url:matches});
+ for(const t of tabs){
+  if(!t.url||new URL(t.url).origin!==origin||new URL(t.url).pathname!=='/')continue;
+  try{
+   const plan=await ext.tabs.sendMessage(t.id,{type:'cargo-plan',origin});
+   if(plan?.known&&/^[a-f0-9]{24}$/.test(plan.space))return {...plan,origin}
+  }catch{}
+ }
+ return null
+}
+const intentKey=id=>'refresh-'+id,openKey=id=>'open-'+id;
+async function handle(message,sender){
+ if(message.type==='open-orders'){
+  if(sender.url!==ext.runtime.getURL('popup.html'))return;
+  // Install the one-shot intent in the same queue as the new tab's first read.
+  const target=await ext.tabs.create({url:shop+'/orders.html'});
+  await memory.set({[openKey(target.id)]:Date.now()});
+  return true
+ }
+ if(!sender.tab||sender.frameId!==0)return;
+ const page=new URL(sender.url),tab=sender.tab.id;
+ if(message.type==='sync'&&page.pathname==='/'&&page.origin===await CargoServer.current()){
+  const {plan,order}=message;
+  if(!plan?.known||!/^[a-f0-9]{24}$/.test(plan.space))return;
+  if(order!==undefined&&typeof order!=='string')return;
+  const requested=order?new Set(order.split(',')):null;
+  const ids=Object.keys(plan.known).filter(id=>/^\d{6}-\d{10,24}$/.test(id)&&(requested?requested.has(id):plan.known[id].refresh));
+  if(!ids.length)return {empty:true};
+  const target=await ext.tabs.create({url:shop+'/orders.html'});
+  await memory.set({[intentKey(target.id)]:{origin:page.origin,space:plan.space,ids,time:Date.now()}});
+  return {ok:true}
+ }
+ if((message.type==='receive'||message.type==='saved')&&page.pathname==='/'){
+  const id=message.packet;
+  if(!/^[a-f0-9-]{36}$/.test(id))return;
+  const packet=await read(packetKey(id));
+  if(!packet||packet.tab!==tab||Date.now()-packet.time>300000||
+     page.origin!==packet.origin||page.origin!==await CargoServer.current())return;
+  const job=await jobFor(packet.source);
+  if(job?.space&&job.space!==message.space)return {mismatch:true};
+  if(job?.id!==packet.jobId)return;
+  if(message.type==='saved'){
+   await memory.remove([jobKey(packet.source),intentKey(packet.source),packetKey(id)]);
+   ext.tabs.sendMessage(packet.source,{type:'committed'}).catch(()=>{});
+   return true
+  }
+  return job.rows
+ }
+ if(page.origin!==shop||page.pathname!=='/orders.html')return;
+ if(message.type==='uiFont'){
+  // Keep the font inside the extension, without exposing extension URLs to the shop.
+  const response=await fetch(ext.runtime.getURL('AdwaitaSans-UI.woff2'));
+  if(response.ok)return response.arrayBuffer();
+  return null
+ }
+ if(message.type==='intent'){
+  const opened=await read(openKey(tab));
+  if(opened){
+   await memory.remove(openKey(tab));
+   if(Date.now()-opened<lifetime)return true
+  }
+  const pending=await read(intentKey(tab));
+  return !!(pending&&Date.now()-pending.time<lifetime)
+ }
+ if(message.type==='plan'){
+  const origin=await CargoServer.current();
+  const intent=await read(intentKey(tab));
+  const plan=await planFor(origin);
+  if(intent&&Date.now()-intent.time<lifetime){
+   if(origin!==intent.origin||plan?.space!==intent.space)return {blocked:true};
+   return {...plan,ids:intent.ids}
+  }
+  return plan
+ }
+ if(message.type==='destination')return CargoServer.current();
+ const key=jobKey(tab),job=await jobFor(tab);
+ if(message.type==='get')return job;
+ if(message.type==='deliver'&&job?.rows.length){
+  const origin=await CargoServer.current();
+  if(job.origin&&job.origin!==origin)return {error:'Сервер изменился. Начни выбор заказов заново.'};
+  if(origin!==message.origin)return {changed:true};
+  try{
+   await CargoServer.check(origin);
+   await CargoServer.prepare(origin)
+  }catch(error){return {error:error.message}}
+  if(origin!==await CargoServer.current())return {changed:true};
+  const packet=crypto.randomUUID();
+  const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
+  await memory.set({[packetKey(packet)]:{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin}});
+  return {ok:true}
+ }
+ if(message.type==='edit'){
+  if(!job||job.id!==message.id)return false;
+  await memory.remove(key);return true
+ }
+ if(message.type==='clear'){await memory.remove([key,intentKey(tab)]);return true}
+ if(message.type==='put'){
+  if(!Array.isArray(message.rows)||!message.rows.length)return null;
+  const intent=await read(intentKey(tab));
+  if(intent&&Date.now()-intent.time<lifetime){
+   const requested=new Set(intent.ids);
+   if(intent.space!==message.space||intent.origin!==message.origin||message.rows.some(row=>!requested.has(row?.id)))return null
+  }
+  const next={id:crypto.randomUUID(),rows:message.rows,time:Date.now()};
+  if(message.space){next.space=message.space;next.origin=message.origin}
+  try{await memory.set({[key]:next})}catch{return {tooLarge:true}}
+  return next
+ }
+}
+// Complete the handoff before the new application tab asks for its rows.
+let tail=Promise.resolve();
+// Keep the reply channel open while storage or the network is pending.
+ext.runtime.onMessage.addListener((message,sender,reply)=>{
+ const result=tail.then(()=>handle(message,sender));
+ tail=result.catch(()=>{});
+ result.then(reply,()=>reply(null));
+ return true
+});
+ext.tabs.onRemoved.addListener(async id=>{
+ await memory.remove([jobKey(id),intentKey(id),openKey(id)]);
+ const all=await memory.get(null);
+ const stale=Object.entries(all).filter(([k,v])=>k.startsWith('packet-')&&(v.tab===id||v.source===id||Date.now()-v.time>300000));
+ if(stale.length)await memory.remove(stale.map(([key])=>key))
+});

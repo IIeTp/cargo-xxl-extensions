@@ -1,0 +1,140 @@
+// Compare the two built packages against identical orders. Only the test fixture
+// has an open shadow root, offline messages, and an in-memory order source.
+const {firefox,chromium}=require('playwright');
+const {page,fixture}=require('./profile-extension.cjs');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path');
+const builds=path.resolve(__dirname,'../build/extensions');
+const roots=['Firefox','Chromium'].map(n=>path.join(builds,'CargoXXL-'+n));
+const manifests=roots.map(r=>JSON.parse(fs.readFileSync(path.join(r,'manifest.json'))));
+for(const file of fs.readdirSync(roots[0]).filter(f=>f!=='manifest.json')){
+ const [a,b]=roots.map(r=>fs.readFileSync(path.join(r,file)));
+ assert.ok(a.equals(b),'Shared asset changed in only one browser: '+file)
+}
+for(const key of ['version','permissions','host_permissions','optional_host_permissions','content_scripts','options_ui']){
+ assert.deepEqual(manifests[0][key],manifests[1][key],key)
+}
+const widths=[[320,640],[390,840],[768,800],[1024,840],[1440,980]];
+async function compare(engine,folder){
+ const b=await engine.launch(engine===chromium?{channel:'chromium'}:{});
+ const errors=[],geometry={},states={};
+ try{
+  const p=await b.newPage({locale:'ru-RU',timezoneId:'Europe/Minsk'});
+  p.setDefaultTimeout(4500);
+  p.on('pageerror',e=>errors.push(e.message));
+  await p.route('**/*',r=>r.abort());
+  const {scripts,...data}=page(folder,180);
+  await p.evaluate(fixture,data);
+  await p.evaluate(()=>{
+   const stubSend=stub.runtime.sendMessage;
+   const known=Object.fromEntries(source.rawData.ordersStore.orders.slice(2).map(o=>[o.orderSn,{refresh:false}]));
+   let job=null;
+   stub.runtime.sendMessage=async m=>{
+    if(m.type==='plan')return {known,space:'1234567890abcdef12345678',origin:'http://127.0.0.1:8777'};
+    if(m.type==='destination')return 'http://127.0.0.1:8777';
+    if(m.type==='get')return job;
+    if(m.type==='put')return job={...m,id:'draft'};
+    if(m.type==='edit'||m.type==='clear'){job=null;return true}
+    return stubSend(m)
+   }
+  });
+  await p.addScriptTag({content:scripts});
+  await p.evaluate(async()=>{await runPanel({type:'open'});await document.fonts.ready});
+  const section=p.locator('section'),labels=section.locator('.items label');
+  const button=name=>section.getByRole('button',{name,exact:true});
+  async function snapshot(key){
+   const metrics=await section.evaluate(s=>{
+    const ref=s.getBoundingClientRect();
+    const result={overflow:s.scrollWidth-s.clientWidth};
+    for(const sel of ['section','header','.bounds','.day-field','.bar','.items','.items label','.summary','button.primary','.ok','.secondary-actions']){
+     const e=sel==='section'?s:s.querySelector(sel);
+     if(!e)continue;
+     const r=e.getBoundingClientRect();
+     result[sel]=[r.x-ref.x,r.y-ref.y,r.width,r.height].map(Math.round)
+    }
+    return result
+   });
+   assert.equal(metrics.overflow,0,'Horizontal scroll at '+key);
+   geometry[key]=metrics
+  }
+  async function summary(key,text){
+   const value=await section.locator('.summary strong').textContent();
+   assert.equal(value,text);
+   states[key]=[value,await section.locator('.summary b').textContent(),await labels.count()]
+  }
+  await summary('auto','Выбрано 2 из 180');
+  for(const [width,height] of widths){
+   await p.setViewportSize({width,height});
+   await snapshot('orders-'+width)
+  }
+  const from=section.getByLabel('Дата с',{exact:true}),to=section.getByLabel('Дата по',{exact:true});
+  await from.fill('31.11.2026');
+  assert.ok(await button('Найти заказы').isDisabled());
+  assert.equal(await from.getAttribute('aria-invalid'),'true');
+  await from.fill('05112026');await from.press('Tab');
+  assert.equal(await from.inputValue(),'05.11.2026');
+  await to.fill('01.11.2026');
+  assert.match(await section.getByRole('alert').textContent(),/начала/);
+  await button('Сбросить').click();
+  assert.equal(await from.inputValue(),'');
+  await from.fill('05.11.2026');
+  await summary('day','Выбрано 1 из 90');
+  // Drive the visible calendar with real mouse and keyboard events.
+  await button('Календарь · Дата по').click();
+  await button('Предыдущий месяц').click();
+  await button('Следующий месяц').click();
+  await button('05.11.2026').click();
+  await button('Календарь · Дата по').click();
+  await p.keyboard.press('Escape');
+  assert.ok(await section.locator('.calendar').isHidden());
+  await from.press('Alt+ArrowDown');
+  await p.keyboard.press('ArrowLeft');
+  await p.keyboard.press('Enter');
+  assert.equal(await from.inputValue(),'04.11.2026');
+  await from.fill('05.11.2026');
+  assert.equal(await to.inputValue(),'05.11.2026');
+  await button('Выбрать все').click();
+  await button('Показать ещё').click();
+  assert.equal(await labels.count(),90);
+  assert.ok(await labels.last().locator('input').isChecked());
+  await button('Сбросить').click();
+  await summary('outside selection kept','Выбрано 91 из 180');
+  await button('Новые и в пути').click();
+  await labels.nth(1).locator('input').press('Space');
+  await button('Обновить').click();
+  await summary('manual','Выбрано 1 из 180');
+  await button('Свернуть').click();
+  await button('Cargo XXL').click();
+  await summary('reopen','Выбрано 1 из 180');
+  await labels.nth(2).click();
+  await button('Собрать выбранные').click();
+  await button('Изменить выбор').click();
+  await summary('edit','Выбрано 2 из 180');
+  await button('Собрать выбранные').click();
+  for(const [width,height] of widths){
+   await p.setViewportSize({width,height});
+   await snapshot('review-'+width)
+  }
+  const [file]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
+  const rows=JSON.parse(fs.readFileSync(await file.path())).rows;
+  assert.deepEqual(rows.map(r=>r.id),['261105-10000000000','261105-10000000002']);
+  assert.deepEqual(rows.map(r=>r.cny),[1200,1202]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS',engine.name(),b.version(),'dates, keyboard, 180 orders, pagination, refresh, draft and JSON');
+  return {states,geometry,rows}
+ }finally{await b.close()}
+}
+(async()=>{
+ const a=await compare(firefox,roots[0]),b=await compare(chromium,roots[1]);
+ assert.deepEqual(a.states,b.states);assert.deepEqual(a.rows,b.rows);
+ let max=0;
+ for(const [key,boxes] of Object.entries(a.geometry)){
+  for(const [sel,box] of Object.entries(boxes)){
+   if(sel==='overflow')continue;
+   const delta=Math.max(...box.map((n,i)=>Math.abs(n-b.geometry[key][sel][i])));
+   assert.ok(delta<=1,key+' '+sel+' differs by '+delta+'px');
+   max=Math.max(max,delta)
+  }
+ }
+ console.log('PASS identical order data and totals, max layout delta',max,'CSS px')
+})().catch(err=>{console.error(err.stack.slice(0,700));process.exitCode=1})

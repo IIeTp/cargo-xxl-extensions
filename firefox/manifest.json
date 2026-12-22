@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Cargo XXL",
+  "description": "Выберите заказы Pinduoduo за нужный период, проверьте цены и трек-номера. Передайте их в Cargo XXL или скачайте JSON.",
+  "version": "0.7.11",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pdd-orders@cargo8777.local",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": {"required":["websiteContent","financialAndPaymentInfo"]}
+    }
+  },
+  "permissions": ["storage","scripting"],
+  "host_permissions": ["https://mobile.yangkeduo.com/*", "http://127.0.0.1/*"],
+  "optional_host_permissions": ["https://*/*"],
+  "icons": {"32":"parcel.svg","48":"parcel.svg","64":"parcel.svg","96":"parcel.svg"},
+  "action": {"default_icon":{"16":"toolbar.svg","32":"toolbar.svg","48":"parcel.svg"},"default_title":"Cargo XXL","default_popup":"popup.html"},
+  "options_ui": {"page":"settings.html","open_in_tab":true},
+  "background": {"scripts":["server.js","background.js"]},
+  "content_scripts": [
+    {
+      "matches": ["https://mobile.yangkeduo.com/orders.html*"],
+      "js": ["orders-page.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://mobile.yangkeduo.com/orders.html*"],
+      "js": ["extract.js","panel-style.js","panel.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://127.0.0.1/*"],
+      "js": ["deliver.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

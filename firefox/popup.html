@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Cargo XXL</title>
+ <link rel="stylesheet" href="theme.css">
+ <link rel="stylesheet" href="menu.css">
+ <script src="server.js" defer></script>
+ <script src="popup.js" defer></script>
+</head>
+<body class="popup">
+ <header>
+  <img src="parcel.svg" width="36" height="36" alt="">
+  <h1>Cargo XXL</h1>
+  <button id="settings" class="icon" title="Настройки подключения" aria-label="Настройки подключения">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 4 .6-2h3.8l.6 2 2.4 1.4 2.1-.5 1.9 3.2-1.6 1.6v4.6l1.6 1.6-1.9 3.2-2.1-.5-2.4 1.4-.6 2h-3.8l-.6-2-2.4-1.4-2.1.5-1.9-3.2 1.6-1.6V9.7L3.1 8.1 5 4.9l2.1.5z"/><circle cx="12" cy="12" r="3.5"/></svg>
+  </button>
+ </header>
+ <main>
+  <button id="orders" class="primary">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14l2 14H3L5 7Zm4 2V6a3 3 0 0 1 6 0v3"/></svg>
+   <span id="ordersLabel">Мои заказы Pinduoduo</span>
+   <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+  </button>
+  <button id="login">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 6 0 0 1 15 0"/></svg>
+   Войти в Pinduoduo
+  </button>
+  <button id="app">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+   Открыть Cargo XXL
+  </button>
+  <p id="error" role="alert" hidden></p>
+ </main>
+ <footer>
+  <button class="server" id="configure" title="Настройки подключения">
+   <span id="state" role="status">Проверяю связь…</span>
+   <span id="address"></span>
+  </button>
+  <button id="refresh" class="icon" title="Проверить подключение" aria-label="Проверить подключение">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/></svg>
+  </button>
+ </footer>
+</body>
+</html>

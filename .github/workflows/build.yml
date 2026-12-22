@@ -1,0 +1,57 @@
+name: Extensions
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y librsvg2-bin
+          npm install --no-save --ignore-scripts linkedom@0.18.12 playwright@1.62.1
+          npx playwright install --with-deps chromium firefox
+      - run: |
+          python3 sync-theme.py
+          git diff --exit-code firefox/
+          python3 extension/build.py
+          node tests/test-extension.mjs
+          node tests/test-menu.mjs
+          node tests/test-price.cjs
+          node tests/test-parity.cjs
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "$GITHUB_REF_NAME" = "v$(jq -r .version firefox/manifest.json)"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extensions
+          path: build/extensions/*.zip
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: extensions
+      - env:
+          GH_TOKEN: @@{{ github.token }}
+        run: |
+          sha256sum *.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Cargo XXL · Firefox и Chromium $GITHUB_REF_NAME" \
+            --notes "Распакуйте ZIP для своего браузера. Firefox — временная установка через about:debugging. Инструкции в README. Сервер https://github.com/IIeTp/cargo-xxl" *.zip SHA256SUMS
