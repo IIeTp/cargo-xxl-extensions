@@ -275,8 +275,8 @@ const probe=async(url,options)=>{
 };
 vm.runInNewContext(source('server')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal});
 let root,navigations=0;
-function visit(content,rows){
- const page=html(content),model=pageSource(page,rows);
+function visit(content,rows,url=ordersUrl){
+ const page=html(content),model=url===ordersUrl?pageSource(page,rows):null;
  const {document,window}=page;
  const original=document.createElement.bind(document);
  document.createElement=(...args)=>{
@@ -284,11 +284,11 @@ function visit(content,rows){
   if(e.tagName==='DIV'){const attach=e.attachShadow.bind(e);e.attachShadow=o=>root=attach(o)}
   return e
  };
- const sender={frameId:0,tab:{id:5},url:ordersUrl};
+ const sender={frameId:0,tab:{id:5},url};
  const client={runtime:{sendMessage:m=>listen.send(m,sender),onMessage:{addListener(){}}}};
  document.addEventListener('click',()=>navigations++);
- const ctx=vm.createContext({browser:client,document,window,Event:window.Event,location:new URL(ordersUrl),URL,setTimeout:fn=>setTimeout(fn,1)});
- const scripts=manifest.content_scripts.find(script=>script.js.includes('panel.js')).js;
+ const ctx=vm.createContext({browser:client,document,window,Event:window.Event,location:new URL(url),URL,crypto,TextEncoder,setTimeout:fn=>setTimeout(fn,1)});
+ const scripts=manifest.content_scripts.find(script=>script.js.includes('panel.js')&&script.matches.some(pattern=>url.startsWith(pattern.slice(0,-1)))).js;
  for(const file of scripts)vm.runInContext(source(file.slice(0,-3)),ctx,{filename:file});
  return {page,model}
 }
@@ -693,3 +693,29 @@ console.log('PASS: auto-selection, exact app requests, source statuses, order id
  assert.equal(received.order,batch.join(','));
  console.log('PASS: authenticated app-side individual and batch requests and receiver.');
 }
+
+for(const [market,url,fixture] of [
+ ['taobao','https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
+  '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
+ ['1688','https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html',
+  '<div class="order-item" data-order-id="9577312345678901234"><time>2026-09-02 21:45</time><b class="order-status">待收货</b><div class="order-item-entry"><span class="product-name">衬衫</span><b class="quantity">2</b><span class="item-paid">￥9</span></div></div>']
+]){
+ visit(fixture,[],url);
+ await press('Cargo XXL');
+ const field=root.querySelector('input[type=text][maxlength="24"]')||root.querySelector('label.line input');
+ field.value='demo';field.oninput();
+ await press('Применить');await press('Выбрать все');await press('Собрать выбранные');
+ const [row]=memory['list-5'].rows;
+ assert.equal(row.market,market);assert.equal(row.account,'demo');
+ await listen.close(5);
+ browser.tabs.create=async opts=>{assert.equal(opts.url,url);return {id:5}};
+ plan.known[row.id]={day:row.date.slice(0,10),refresh:false};
+ assert.ok((await listen.send({type:'sync',order:row.id,market,alias:'demo',plan},appSender)).ok);
+ visit(fixture,[],url);await press('Собрать выбранные');
+ assert.equal(memory['list-5'].rows[0].id,row.id);
+ await listen.close(5)
+}
+console.log('PASS: both marketplace panels, account selection and targeted refresh.');
+await import('./market-taobao.mjs');
+await import('./market-1688.mjs');
+await import('./market-bridge.mjs');
