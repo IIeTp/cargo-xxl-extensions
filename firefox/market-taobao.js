@@ -5,7 +5,7 @@ const CargoTaobao=(()=>{
  const text=v=>typeof v==='string'?v.replace(/\s+/gu,' ').trim():Number.isSafeInteger(v)?String(v):'';
  const id=v=>/^[A-Za-z0-9_-]{1,36}$/.test(text(v))?text(v):'';
  const digits=v=>/^\d{1,32}$/.test(text(v))?text(v):'';
- const track=v=>/^[A-Za-z0-9]{6,48}$/.test(text(v))?text(v):'';
+ const track=v=>/^[A-Za-z0-9]{6,48}$/.test(text(v))?text(v).toUpperCase():'';
  const name=v=>text(v).length<=96?text(v):'';
  const qty=v=>/^\d{1,4}$/.test(text(v))?Number(v):0;
  // TOP's normal mode wraps lists by their element type. Its simplified
@@ -60,19 +60,19 @@ const CargoTaobao=(()=>{
  }
  const unpaid=/TRADE_NO_CREATE_PAY|PAY_PENDING|WAIT_PRE_AUTH_CONFIRM|WAIT_BUYER_PAY|TRADE_CLOSED_BY_TAOBAO|待付款|待支付|等待买家付款|未付款|取消/;
  const closed=/TRADE_CLOSED|交易关闭|已关闭/;
- const partial=/SELLER_CONSIGNED_PART|部分发货/;
- const signed=/TRADE_BUYER_SIGNED|已签收|已妥投/;
+ const partial=/^(SELLER_CONSIGNED_PART|部分发货)$/;
+ const signed=/^(TRADE_BUYER_SIGNED|已签收|已妥投|已收货)$/;
  function stageOf(status){
   if(signed.test(status))return 'signed';
-  if(/TRADE_FINISHED|交易成功|已完成|待评价/.test(status))return 'completed';
-  if(/WAIT_SELLER_SEND_GOODS|待发货|等待卖家发货|买家已付款/.test(status))return 'waiting';
-  if(/WAIT_BUYER_CONFIRM_GOODS|待收货|卖家已发货|已发货|运输中|派送中|待取件/.test(status))return 'transit'
+  if(/^(TRADE_FINISHED|交易成功|交易完成|已完成|待评价)$/.test(status))return 'completed';
+  if(/^(WAIT_SELLER_SEND_GOODS|待发货|等待卖家发货|买家已付款|已付款|已支付)$/.test(status))return 'waiting';
+  if(/^(WAIT_BUYER_CONFIRM_GOODS|待收货|等待买家确认收货|卖家已发货|已发货|运输中|派送中|待取件)$/.test(status))return 'transit'
  }
  // Split shipments may refer to a bundle's components. Only quantities
  // of the purchased product (type 0) can be compared with the order line.
  function packageQty(detail){
   const goods=list(detail?.send_goods_detail,'send_goods_detail');
-  if(!goods.length||goods.some(g=>!g||Number(g.type)!==0||!qty(g.amount)))return 0;
+  if(!goods.length||goods.some(g=>text(g?.type)!=='0'||!qty(g.amount)))return 0;
   return goods.reduce((sum,g)=>sum+qty(g.amount),0)
  }
  function shipment(row,item,order,only,boxes,traces,warn){
@@ -90,7 +90,8 @@ const CargoTaobao=(()=>{
    const single=only&&!split&&!boxes.length;
    const parent=single?track(order.sid):'';
    if(item.invoice_no!=null&&item.invoice_no!==''&&!direct||single&&order.sid&&!parent||
-      single&&traces.length>1||direct&&parent&&direct!==parent||partial.test(text(item.status)))return ambiguous();
+      only&&traces.length>1||direct&&parent&&direct!==parent||
+      partial.test(text(item.status))||only&&split&&direct)return ambiguous();
    const tracking=direct||parent||(single&&track(traces[0]?.out_sid));
    if(!tracking){
     if(order.sid||traces.length)return ambiguous();
@@ -107,7 +108,7 @@ const CargoTaobao=(()=>{
    p.carrier||=name(trace?.company_name);
    if(!signed.test(text(trace?.status)))allSigned=false
   }
-  if(allSigned&&row.stage!=='refunded')row.stage='signed';
+  if(allSigned&&row.stage!=='refunded'&&row.stage!=='completed')row.stage='signed';
   if(parcels.length>1)row.parcels=parcels;
   else{row.tracking=parcels[0].tracking;row.carrier=parcels[0].carrier}
  }
@@ -154,6 +155,9 @@ const CargoTaobao=(()=>{
     }
     const state=text(item.status)||status,refund=text(item.refund_status);
     const refunded=refund==='SUCCESS'||state==='退款成功';
+    if(refunded&&item.refund_fee!=null&&cents(item.refund_fee)!==amounts[index]){
+     warn('Проверь сумму частичного возврата позиции '+lineId+'.');continue
+    }
     const stage=refunded?'refunded':stageOf(state);
     if(unpaid.test(state)||!refunded&&(closed.test(status)||closed.test(state)||!stage&&!partial.test(state)||
        refund&&!['NO_REFUND','CLOSED','NONE'].includes(refund))){
@@ -186,7 +190,7 @@ const CargoTaobao=(()=>{
  // Avoid generated class suffixes. The order header and product blocks
  // are separate scopes, so a product title can't masquerade as a payment.
  const cardSelector='.trade-bought-list-order-container,.trade-container-shopOrderContainer,.js-order-container,tr.order-row,[class*="bought-list-order-container"],[data-order-id],[data-tid]';
- const lineSelector='[class*="bought-list-order-info"],[class*="orderItemInfo"],[class*="suborder-mod__production"],[data-sub-order-id],[data-suborder-id],[data-oid],.order-item';
+ const lineSelector='[class*="bought-list-order-info"],[class*="orderItemInfo"],[class*="itemInfo"],[class*="suborder-mod__production"],[data-sub-order-id],[data-suborder-id],[data-oid],.order-item';
  const titleSelector='[class*="titleText"],[class*="item-title"],[class*="itemTitle"],[data-item-title]';
  const hrefSelector='a[href*="item.taobao.com/"],a[href*="detail.tmall.com/"],a[href*="item.tmall.com/"]';
  function visible(el){
@@ -214,21 +218,28 @@ const CargoTaobao=(()=>{
   const hits=[...source.matchAll(re)];
   return hits.length>1?'?':hits[0]?.[1]
  }
- const paid=source=>labelled(source,/(?:实付款?|实际支付|实支付)\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d+)?)(?![\d.,])/g);
+ const paid=source=>labelled(source,/(?:实付(?:款|金额)?|实际支付|实支付)\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d+)?)(?![\d.,])/g);
  const tracking=source=>labelled(source,/(?:物流单号|快递单号|运单号)\s*[:：]?\s*([a-zA-Z0-9_*-]+)/g);
  const company=source=>source.match(/(?:物流公司|快递公司|承运商)\s*[:：]?\s*([\u3400-\u9fffA-Za-z0-9]{2,30})/)?.[1];
- const statusOf=source=>source.match(/待付款|待支付|等待买家付款|未付款|交易关闭|已关闭|交易取消|已取消|退款成功|退款中|部分发货|交易成功|已完成|待评价|已签收|已妥投|等待卖家发货|待发货|买家已付款|待收货|卖家已发货|已发货|运输中|派送中|待取件/)?.[0];
+ const statusOf=source=>source.match(/待付款|待支付|等待买家付款|未付款|交易关闭|已关闭|交易取消|已取消|退款成功|退款中|部分发货|交易成功|交易完成|已完成|待评价|已签收|已妥投|已收货|等待卖家发货|待发货|买家已付款|已付款|已支付|待收货|等待买家确认收货|卖家已发货|已发货|运输中|派送中|待取件/)?.[0];
+ const parcelSelector='.parcel,.logistics-item,[data-parcel]';
+ function packageFrom(el,oid){
+  const info=rendered(el);
+  const number=el.getAttribute('data-qty')||info.match(/(?:发货数量|包裹数量|数量)\s*[:：]?\s*(\d+)(?![.\d])/)?.[1];
+  return {sub_order_id:oid,invoice_no:el.getAttribute('data-tracking')||tracking(info),
+   logistics_company:el.getAttribute('data-carrier')||company(info),send_goods_detail:[{type:0,amount:number}]}
+ }
  function lineFrom(block){
   const attr=k=>block.getAttribute('data-'+k);
   const field=s=>rendered(select(block,s)[0]);
   const links=select(block,hrefSelector),img=select(block,'img')[0];
   const title=select(block,titleSelector)[0]||links.find(a=>rendered(a));
   const sku=select(block,'[class*="sku"],[class*="spec"],[class*="subInfo"]')[0];
-  const info=rendered(block,[title,sku]);
+  const info=rendered(block,[title,sku,...select(block,parcelSelector)]);
   const number=field('[class*="quantity"],[class*="Quantity"],[class*="itemCount"]');
   const num=attr('qty')||attr('quantity')||number.match(/^[×xX*]?\s*(\d+)\s*件?$/)?.[1]||
    info.match(/(?:[×xX*]|数量\s*[:：]?)\s*(\d+)(?![.\d])/)?.[1]||info.match(/(\d+)\s*件/)?.[1];
-  const amount=field('[class*="actualTotalFee"],[class*="item-total"],[class*="line-payment"],[class*="subtotal"]');
+  const amount=field('[class*="actualTotalFee"],[class*="item-total"],[class*="line-payment"],.item-paid');
   const link=links[0]?.getAttribute('href');
   const oid=attr('sub-order-id')||attr('suborder-id')||attr('oid')||
    info.match(/子订单(?:编号|号)\s*[:：]?\s*(\d+)/)?.[1]||url(link)?.searchParams.get('subOrderId');
@@ -236,6 +247,7 @@ const CargoTaobao=(()=>{
    ...product(link),oid,title:attr('item-title')||rendered(title)||img?.getAttribute('alt'),
    sku_properties_name:attr('sku')||rendered(sku),num,
    payment:attr('payment')||attr('paid')||paid(info)||amount||undefined,
+   unit:field('.unit-price,[class*="unitPrice"]')||info.match(/单价\s*[:：]?\s*[¥￥]?\s*([\d,.]+)/)?.[1],
    pic_path:img?.currentSrc||img?.getAttribute('data-src')||img?.getAttribute('src'),
    invoice_no:attr('tracking')||tracking(info),logistics_company:attr('carrier')||company(info),
    status:attr('status')||statusOf(info)
@@ -243,20 +255,33 @@ const CargoTaobao=(()=>{
  }
  function orderFrom(card){
   const attr=k=>card.getAttribute('data-'+k);
-  const blocks=select(card,lineSelector).filter(b=>!b.parentElement.closest(lineSelector)||!card.contains(b.parentElement.closest(lineSelector)));
+  const blocks=select(card,lineSelector).filter(b=>{
+   const outer=b.parentElement.closest(lineSelector);
+   return !outer||!card.contains(outer)
+  });
   const header=rendered(card,blocks);
   const detail=url(select(card,'a[href*="bizOrderId="],a[href*="biz_order_id="]')[0]?.getAttribute('href'));
   const tid=attr('order-id')||attr('tid')||detail?.searchParams.get('bizOrderId')||detail?.searchParams.get('biz_order_id')||
    header.match(/(?:订单编号|订单号)\s*[:：]?\s*(\d{6,36})(?!\d)/)?.[1];
   const created=attr('created')||attr('order-date')||header.match(/20\d\d[-年/]\d\d?[-月/]\d\d?日?(?:[ T]\d\d?:\d\d(?::\d\d)?)?/)?.[0];
-  const total=attr('paid')||attr('payment')||paid(header);
+  const total=attr('paid')||attr('payment')||paid(header)||rendered(select(card,'.order-paid,[class*="actualFee"]')[0])||undefined;
   const status=attr('status')||statusOf(header);
-  const orders=blocks.map(lineFrom);
-  if(!orders.length){
+  if(!blocks.length){
    const urls=new Set(select(card,hrefSelector).map(a=>product(a.getAttribute('href')).num_iid));
-   if(urls.size===1&&select(card,titleSelector).length<=1)orders.push(lineFrom(card))
+   if(urls.size===1&&select(card,titleSelector).length<=1)blocks.push(card)
   }
-  return {tid,created,status,payment:total,orders,sid:attr('tracking')||tracking(header),
+  const orders=blocks.map(lineFrom);
+  const counts=new Map(),combine_logistics_details=[];
+  for(const [index,item] of orders.entries()){
+   item.oid||=fallback(item,counts);
+   // A displayed unit price is usable only if the complete order
+   // subsequently reconciles to the visible payment, down to one fen.
+   if(orders.length>1&&total&&item.payment==null&&cents(item.unit))
+    item.payment=(cents(item.unit)*qty(item.num)/100).toFixed(2);
+   for(const box of select(blocks[index],parcelSelector))combine_logistics_details.push(packageFrom(box,item.oid))
+  }
+  if(select(card,titleSelector).length>orders.length||/展开剩余商品|展开全部商品/.test(header))orders.length=0;
+  return {tid,created,status,payment:total,orders,combine_logistics_details,sid:attr('tracking')||tracking(header),
    logistics_company:attr('carrier')||company(header),
    post_fee:header.match(/(?:运费|快递费)\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d+)?)/)?.[1]}
  }

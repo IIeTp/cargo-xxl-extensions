@@ -41,7 +41,8 @@ for(const boxes of [[simple],[{...simple,subItemIds:first},{...simple,logisticsB
  assert.ok(result.rows.every(r=>!r.parcels&&!r.tracking))
 }
 const one=(base={},patch={})=>fromJSON({baseInfo:{...baseInfo,...base},productItems:[{...item,...patch}]});
-for(const result of [fromJSON({result:parcels}),one({status:'waitbuyerpay'}),one({status:'cancel'}),
+for(const result of [fromJSON({result:parcels}),fromJSON({...order,tradeTerms:[{payStatus:'1'}]}),
+ one({status:'waitbuyerpay'}),one({status:'cancel'}),
  one({idOfStr:''}),one({createTime:'20260231140000000+0800'}),one({}, {payStatus:1}),
  one({}, {refundStatus:'WAIT_BUYER_SEND'}),one({}, {itemAmount:null}),one({}, {itemAmount:'1.234'}),
  one({}, {quantity:'1.5'}),one({}, {refundStatus:'REFUND_SUCCESS',refund:'2.00'})]){
@@ -51,6 +52,9 @@ for(const result of [fromJSON({result:parcels}),one({status:'waitbuyerpay'}),one
 assert.equal(one({status:'success'}).rows[0].stage,'completed');
 assert.equal(one({status:'waitsellersend'}).rows[0].stage,'waiting');
 assert.equal(one({status:'cancel'}, {payStatus:4,refundStatus:'REFUND_SUCCESS'}).rows[0].stage,'refunded');
+const partial=fromJSON({baseInfo,productItems:[{...item,logisticsStatus:5}],nativeLogistics:{logisticsItems:[simple]}});
+assert.equal(partial.rows[0].tracking,'');
+assert.ok(partial.issues.length);
 assert.equal(one({createTime:'20260902214537000-0700'}).rows[0].date,'2026-09-03 12:45:37');
 for(const url of ['//img.alicdn.com.evil.example/a.jpg','//user@img.alicdn.com/a.jpg','javascript:alert(1)']){
  assert.equal(one({}, {productImgUrl:[url]}).rows[0].path,'')
@@ -92,6 +96,10 @@ const two=itemHTML('衬衫')+itemHTML('帽子');
 assert.equal(scan(wrap(two+'<span class="total-price">￥20</span>')).rows.length,0);
 assert.deepEqual(scan(wrap(two+'<span class="total-price">￥22</span>')).rows.map(r=>r.cny),[1100,1100]);
 const paidLines=itemHTML('衬衫','￥9')+itemHTML('帽子','￥10');
+const parcel=(n,q)=>`<div class="parcel">运单号：YT${n} 发货数量：${q}</div>`;
+const oneItem=itemHTML('衬衫','￥9');
+const grouped=scan(wrap(oneItem+parcel('123456',1)+parcel('654321',1)));
+assert.deepEqual(grouped.rows[0].parcels.map(b=>[b.tracking,b.qty]),[['YT123456',1],['YT654321',1]]);
 const result=scan(wrap(paidLines+'<div class="parcel">运单号：YT12345678</div>'));
 assert.deepEqual(result.rows.map(r=>r.cny),[900,1000]);
 assert.ok(result.rows.every(r=>!r.tracking));

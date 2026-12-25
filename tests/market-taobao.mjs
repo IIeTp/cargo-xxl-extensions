@@ -108,4 +108,12 @@ const simple=scan('<div class="js-order-container">订单编号：'+tid+' 2026�
 assert.equal(simple.rows[0].date,'2026-03-09 00:00:00');
 assert.equal(simple.rows[0].cny,1950);
 assert.equal(simple.rows[0].stage,'waiting');
+const boxed=one.replace('物流单号 SF120001 物流公司 顺丰',
+ '<section class="parcel">物流单号 SF120001 物流公司 顺丰 数量 1</section>'+
+ '<section class="parcel">物流单号 SF120002 物流公司 顺丰 数量 1</section>');
+assert.deepEqual(scan(card(boxed+two)).rows[0].parcels,parts.rows[0].parcels);
+assert.equal(scan(card(boxed.replace('数量 1','')+two)).rows[0].tracking,'');
+const unit=one.replace('实付￥33.05','单价￥16.50');
+assert.equal(scan(card(unit+two,'53')).rows[0].cny,3300);
+skipped(scan(card(unit+two,'52.99')));
 console.log('Taobao buyer list, JSON, line payments and split shipments OK');

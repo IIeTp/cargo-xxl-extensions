@@ -19,7 +19,8 @@ const Cargo1688=(()=>{
    const u=new URL(url,'https://www.1688.com/');
    if(!/^(?:[a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||u.username||u.password||u.port||
       !/^\/[\w./-]{3,511}$/.test(u.pathname)||/\.\.|\/\//.test(u.pathname))return '';
-   return 'https://'+u.hostname+u.pathname
+   const path='https://'+u.hostname+u.pathname;
+   return path.length<=512?path:''
   }catch{return ''}
  }
  function chinaTime(value){
@@ -69,16 +70,30 @@ const Cargo1688=(()=>{
  function refIds(v){
   return (Array.isArray(v)?v:text(v).split(/[,，]/)).filter(x=>text(x)).map(id)
  }
- function shipments(order,external,issues){
+ const boxGoods=box=>list(box.logisticsOrderGoods).length?box.logisticsOrderGoods:list(box.logisticsOrderSendGood);
+ function shipmentIndex(external,issues){
+  const index=new Map();
+  for(const box of external){
+   const refs=[id(box.orderId),...refIds(box.orderEntryIds??box.subItemIds)];
+   for(const g of boxGoods(box))refs.push(id(g?.tradeOrderId)||id(g?.tradeOrderItemId));
+   if(!refs.some(Boolean))issues.add('В файле есть отправление без номера заказа и позиции. Оно пропущено.');
+   for(const key of refs)if(key){
+    if(!index.has(key))index.set(key,new Set());
+    index.get(key).add(box)
+   }
+  }
+  return index
+ }
+ function shipments(order,index,issues){
   const orderId=orderKey(order),items=order.productItems,byLine=new Map();
   const ids=new Set(items.map(itemKey).filter(Boolean));
   const local=[...list(order.nativeLogistics?.logisticsItems),...list(order.logisticsItems),...list(order.logisticsInfos)];
   function attach(box,localBox){
    if(!box||/^(cancel|canceled|cancelled)$/i.test(text(box.status)))return;
-   const goods=list(box.logisticsOrderGoods).length?box.logisticsOrderGoods:list(box.logisticsOrderSendGood);
+   const goods=boxGoods(box);
    if(box.orderId!=null&&id(box.orderId)!==orderId)return;
    const refs=goods.length?goods.filter(g=>g&&(g.tradeOrderId==null||id(g.tradeOrderId)===orderId))
-    .map(g=>({key:id(g.tradeOrderItemId),qty:quantity(g.quantity)})):
+    .map(g=>({key:id(g.tradeOrderItemId),qty:g.quantity==null?undefined:quantity(g.quantity)})):
     refIds(box.subItemIds??box.orderEntryIds).map(key=>({key}));
    const belongs=localBox||id(box.orderId)===orderId||goods.some(g=>id(g?.tradeOrderId)===orderId)||
     refs.some(r=>r.key===orderId||ids.has(r.key));
@@ -91,28 +106,30 @@ const Cargo1688=(()=>{
     if(!ids.has(key)&&key!=='@single'){
      issues.add(orderId+' — не удалось сопоставить отправление с позицией.');continue
     }
-    const tracking=text(box.logisticsBillNo).toUpperCase();
-    if(!/^[A-Za-z0-9]{6,48}$/.test(tracking)){
-     issues.add(orderId+' — нет корректного номера отправления.');continue
-    }
-    const carrier=text(box.logisticsCompanyName||box.logisticsCompanyNo).slice(0,96);
+    const tracking=typeof box.logisticsBillNo==='string'||Number.isSafeInteger(box.logisticsBillNo)?text(box.logisticsBillNo).toUpperCase():'';
     if(!byLine.has(key))byLine.set(key,new Map());
     const boxes=byLine.get(key),previous=boxes.get(tracking);
+    if(!/^[A-Za-z0-9]{6,48}$/.test(tracking)){
+     boxes.set('',{conflict:true});continue
+    }
+    const carrier=text(box.logisticsCompanyName||box.logisticsCompanyNo).slice(0,96);
     boxes.set(tracking,{tracking,carrier:carrier||previous?.carrier||'',qty:qty??previous?.qty,
      conflict:previous?.conflict||qty!=null&&previous?.qty!=null&&previous.qty!==qty,
      signed:previous?.signed||/^(?:sign|signed|已签收|已妥投)$/i.test(text(box.status))})
    }
   }
   for(const box of local)attach(box,true);
-  for(const box of external)attach(box,false);
+  const matching=new Set(index.get(orderId));
+  for(const key of ids)for(const box of index.get(key)||[])matching.add(box);
+  for(const box of matching)attach(box,false);
   return byLine
  }
- function linkParcels(row,boxes,issues){
+ function linkParcels(row,boxes,issues,partial){
   if(!boxes)return;
   const all=[...boxes.values()];
-  if(all.some(b=>b.conflict)||all.some(b=>b.qty!=null)&&all.reduce((sum,b)=>sum+b.qty,0)!==row.qty||
-     all.length>1&&all.some(b=>!b.qty)){
-   issues.add(row.orderId+' — проверь распределение количества по посылкам для позиции '+row.lineId+'. Треки не привязаны.');
+  if(all.some(b=>b.conflict)||(partial||all.length>1||all[0].qty!=null)&&
+     (all.some(b=>!b.qty)||all.reduce((sum,b)=>sum+b.qty,0)!==row.qty)){
+   issues.add(row.orderId+' — проверь номера и состав посылок для позиции '+row.lineId+'. Треки не привязаны.');
    return
   }
   if(all.length===1){
@@ -121,13 +138,13 @@ const Cargo1688=(()=>{
   if(row.stage!=='refunded'&&row.stage!=='completed'&&all.every(b=>b.signed))row.stage='signed'
  }
  function convert(orders,external,issues){
-  const unique=new Map();
+  const unique=new Map(),index=shipmentIndex(external,issues);
   for(const order of orders){
    const orderId=orderKey(order),base=order?.baseInfo,items=list(order?.productItems);
    if(!orderId){issues.add('Пропущен заказ 1688 без точного номера. Сохрани длинные номера строками.');continue}
    const date=chinaTime(base.createTime);
    if(!date||!items.length){issues.add(orderId+' — нет даты или списка товаров.');continue}
-   const boxes=shipments(order,external,issues);
+   const boxes=shipments(order,index,issues);
    const payments=list(order.tradeTerms).map(term=>term?.payStatus).filter(v=>v!=null);
    const payment=payments.find(v=>!['2','6','payerpaid','paysuccess','success'].includes(normal(v)))??payments[0];
    const status={...base,payStatus:base.payStatus??payment};
@@ -146,7 +163,7 @@ const Cargo1688=(()=>{
     const row={orderId,lineId,date,original,sku,qty,cny,paid:true,path,stage,tracking:'',carrier:''};
     if(numeric(p.productID))row.goodsId=numeric(p.productID);
     if(numeric(p.skuID))row.skuId=numeric(p.skuID);
-    linkParcels(row,boxes.get(itemKey(p)||'@single'),issues);
+    linkParcels(row,boxes.get(itemKey(p)||'@single'),issues,text(p.logisticsStatus)==='5'||base.status==='部分发货');
     const key=orderId+':'+lineId;
     if(unique.has(key)){
      unique.set(key,null);
@@ -174,15 +191,19 @@ const Cargo1688=(()=>{
  }
  // 1688 renders the list, each order and each product inside separate
  // open shadow trees. Read visible text once, including assigned slot nodes.
+ function hidden(node){
+  if(node.matches('script,style,noscript,template,del,s,strike,[hidden],[aria-hidden="true"]'))return true;
+  const css=node.ownerDocument.defaultView?.getComputedStyle?.(node)||node.style;
+  return css.display==='none'||css.visibility==='hidden'||css.opacity==='0'||css.textDecorationLine?.includes('line-through')
+ }
+ function contents(node){
+  const slots=node.localName==='slot'&&node.assignedNodes?.({flatten:true});
+  return slots?.length?slots:(node.shadowRoot||node).childNodes
+ }
  function rendered(node){
   if(node.nodeType===3)return {value:node.data};
-  if(node.nodeType!==1)return null;
-  if(node.matches('script,style,noscript,template,del,s,strike,[hidden],[aria-hidden="true"]'))return null;
-  const css=node.ownerDocument.defaultView?.getComputedStyle?.(node)||node.style;
-  if(css.display==='none'||css.visibility==='hidden'||css.opacity==='0'||css.textDecorationLine?.includes('line-through'))return null;
-  const slots=node.localName==='slot'&&node.assignedNodes?.({flatten:true});
-  const nodes=slots?.length?slots:(node.shadowRoot||node).childNodes;
-  const children=Array.from(nodes,rendered).filter(Boolean);
+  if(node.nodeType!==1||hidden(node))return null;
+  const children=Array.from(contents(node),rendered).filter(Boolean);
   return {node,children,value:text(children.map(c=>c.value).join(' '))}
  }
  function all(root,selector,out=[]){
@@ -225,7 +246,7 @@ const Cargo1688=(()=>{
    skuID:attr(entry,'data-sku-id')||link.match(/[?&]skuId=(\d+)/i)?.[1],
    productImgUrl:[img?.node.currentSrc,attr(img,'src'),attr(img,'data-src')],
    quantity:qty.match(/^(?:数量\s*[:：]?|[xX×*])?\s*(\d{1,4})\s*[^\d.¥￥]*$/)?.[1]||
-    unit.match(qtyPattern)?.[1]||entry.value.match(/(?:^|\s)数量\s*[:：]?\s*(\d{1,4})(?![.\d])/ )?.[1],
+    unit.match(qtyPattern)?.[1]||entry.value.match(/(?:^|\s)数量\s*[:：]?\s*(\d{1,4})(?![.\d])/)?.[1],
    itemAmount:((paidAmount(paid)||amount(paid)||paidAmount(entry.value))/100).toFixed(2),
    unitCents:amount(unit.replace(qtyPattern,'')),status
   }
@@ -290,13 +311,18 @@ const Cargo1688=(()=>{
  }
  function scan(doc){
   const issues=new Set(),orders=[];
-  const root=rendered(doc.body||doc.documentElement);
-  const cards=all(root,'order-item,.order-item,.order-card,[data-order-id]');
-  for(const card of cards){
-   const order=domOrder(card,issues);
-   if(order)orders.push(order)
+  // Avoid copying unrelated page text and the extension's own picker.
+  function visit(node){
+   if(node.nodeType!==1||hidden(node))return;
+   if(node.matches('order-item,.order-item,.order-card,[data-order-id]')){
+    const order=domOrder(rendered(node),issues);
+    if(order)orders.push(order);
+    return
+   }
+   for(const child of contents(node))visit(child)
   }
-  if(!cards.length)issues.add('На странице нет видимых заказов 1688. Открой список покупок и дождись загрузки.');
+  visit(doc.body||doc.documentElement);
+  if(!orders.length&&!issues.size)issues.add('На странице нет видимых заказов 1688. Открой список покупок и дождись загрузки.');
   return convert(orders,[],issues)
  }
  return {scan,fromJSON}
