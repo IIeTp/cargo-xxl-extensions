@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cargo XXL",
   "description": "Выберите заказы Pinduoduo за нужный период, проверьте цены и трек-номера. Передайте их в Cargo XXL или скачайте JSON.",
-  "version": "0.7.12",
+  "version": "0.7.13",
   "browser_specific_settings": {
     "gecko": {
       "id": "pdd-orders@cargo8777.local",
