@@ -90,3 +90,6 @@ h2{font-size:18px;letter-spacing:-.015em}
  .settings main{padding:16px}
  .buttons{display:grid;grid-template-columns:1fr;gap:8px}
 }
+
+.other-shops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:4px}
+.other-shops button{justify-content:center;border-color:var(--border);color:var(--accent);white-space:nowrap}

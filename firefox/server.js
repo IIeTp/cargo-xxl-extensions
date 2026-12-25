@@ -14,7 +14,7 @@ const CargoServer=(()=>{
    if(url.hostname==='localhost')url.hostname='127.0.0.1';
    if(url.hostname!=='127.0.0.1')throw Error('Для другого компьютера нужен адрес с HTTPS.');
   }
-  if(url.hostname==='mobile.yangkeduo.com')throw Error('Здесь нужен адрес Cargo XXL.');
+  if(['mobile.yangkeduo.com','buyertrade.taobao.com','air.1688.com'].includes(url.hostname))throw Error('Здесь нужен адрес Cargo XXL.');
   return url.origin
  }
  async function current(){
@@ -68,3 +68,16 @@ const CargoServer=(()=>{
  }
  return {local,normalize,current,check,prepare,save,access}
 })();
+
+const CargoShops={
+ pdd:'https://mobile.yangkeduo.com/orders.html',
+ taobao:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
+ '1688':'https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html'
+};
+function cargoShop(page){
+ for(const [key,base] of Object.entries(CargoShops)){
+  const url=new URL(base);
+  if(url.origin===page.origin&&(key==='taobao'?page.pathname.startsWith('/trade/itemlist/'):page.pathname===url.pathname))return key
+ }
+ return null
+}

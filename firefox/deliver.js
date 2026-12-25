@@ -20,7 +20,7 @@
   const order=inbox.dataset.order;
   try{
    const data=await plan();
-   const result=data&&await ext.runtime.sendMessage({type:'sync',order,plan:data});
+   const result=data&&await ext.runtime.sendMessage({type:'sync',order,market:inbox.dataset.market||'pdd',plan:data});
    inbox.dataset.reply=result?.ok?'ok':result?.empty?'empty':'failed'
   }catch{inbox.dataset.reply='failed'}
   inbox.dispatchEvent(new Event('cargo-xxl-opened'))
@@ -38,7 +38,7 @@
    inbox.addEventListener('cargo-xxl-saved',()=>{
     ext.runtime.sendMessage({type:'saved',packet:match[1],space:space()}).catch(()=>{})
    },{once:true});
-   inbox.value=JSON.stringify({format:'cargoxxl/pdd-1',rows});
+   inbox.value=JSON.stringify({format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
    inbox.dispatchEvent(new Event('input'));
    return
   }

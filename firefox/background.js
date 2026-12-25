@@ -1,6 +1,6 @@
 'use strict';
 // Order data and pending transfers only live in session memory.
-const memory=ext.storage.session,shop='https://mobile.yangkeduo.com';
+const memory=ext.storage.session;
 const jobKey=id=>'list-'+id,packetKey=id=>'packet-'+id;
 const read=async key=>(await memory.get(key))[key];
 const lifetime=45*60*1000;
@@ -29,7 +29,9 @@ async function handle(message,sender){
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
   // Install the one-shot intent in the same queue as the new tab's first read.
-  const target=await ext.tabs.create({url:shop+'/orders.html'});
+  const market=message.market||'pdd';
+  if(!Object.hasOwn(CargoShops,market))return;
+  const target=await ext.tabs.create({url:CargoShops[market]});
   await memory.set({[openKey(target.id)]:Date.now()});
   return true
  }
@@ -40,9 +42,12 @@ async function handle(message,sender){
   if(!plan?.known||!/^[a-f0-9]{24}$/.test(plan.space))return;
   if(order!==undefined&&typeof order!=='string')return;
   const requested=order?new Set(order.split(',')):null;
-  const ids=Object.keys(plan.known).filter(id=>/^\d{6}-\d{10,24}$/.test(id)&&(requested?requested.has(id):plan.known[id].refresh));
+  const market=message.market||'pdd';
+  if(!Object.hasOwn(CargoShops,market))return;
+  const ids=Object.keys(plan.known).filter(id=>(market==='pdd'?/^\d{6}-\d{10,24}$/.test(id):
+   id.startsWith(market==='1688'?'a8-':'tb-')&&/^[a-z0-9]{2}-[a-f0-9]{32}$/.test(id))&&(requested?requested.has(id):plan.known[id].refresh));
   if(!ids.length)return {empty:true};
-  const target=await ext.tabs.create({url:shop+'/orders.html'});
+  const target=await ext.tabs.create({url:CargoShops[market]});
   await memory.set({[intentKey(target.id)]:{origin:page.origin,space:plan.space,ids,time:Date.now()}});
   return {ok:true}
  }
@@ -62,7 +67,8 @@ async function handle(message,sender){
   }
   return job.rows
  }
- if(page.origin!==shop||page.pathname!=='/orders.html')return;
+ const market=cargoShop(page);
+ if(!market)return;
  if(message.type==='uiFont'){
   // Keep the font inside the extension, without exposing extension URLs to the shop.
   const response=await fetch(ext.runtime.getURL('AdwaitaSans-UI.woff2'));
@@ -90,6 +96,7 @@ async function handle(message,sender){
  }
  if(message.type==='destination')return CargoServer.current();
  const key=jobKey(tab),job=await jobFor(tab);
+ if(job&&(job.market||'pdd')!==market)return;
  if(message.type==='get')return job;
  if(message.type==='deliver'&&job?.rows.length){
   const origin=await CargoServer.current();
@@ -112,12 +119,14 @@ async function handle(message,sender){
  if(message.type==='clear'){await memory.remove([key,intentKey(tab)]);return true}
  if(message.type==='put'){
   if(!Array.isArray(message.rows)||!message.rows.length)return null;
+  if(message.rows.some(row=>(row?.market||'pdd')!==market))return null;
   const intent=await read(intentKey(tab));
   if(intent&&Date.now()-intent.time<lifetime){
    const requested=new Set(intent.ids);
    if(intent.space!==message.space||intent.origin!==message.origin||message.rows.some(row=>!requested.has(row?.id)))return null
   }
   const next={id:crypto.randomUUID(),rows:message.rows,time:Date.now()};
+  if(market!=='pdd')next.market=market;
   if(message.space){next.space=message.space;next.origin=message.origin}
   try{await memory.set({[key]:next})}catch{return {tooLarge:true}}
   return next

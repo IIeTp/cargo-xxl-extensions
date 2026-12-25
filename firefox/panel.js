@@ -1,6 +1,10 @@
 'use strict';
 (()=>{
- if(location.pathname!=='/orders.html')return;
+ const market=typeof CargoMarket==='undefined'?null:CargoMarket;
+ if(!market&&location.pathname!=='/orders.html')return;
+ const shopName=market?.name||'Pinduoduo';
+ let shopAccount='main',importFile=null;
+ const readList=()=>market?market.snapshot(shopAccount,importFile):CargoPdd.scan(document,seenCards);
  const $=document.createElement.bind(document),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const ext=typeof browser==='undefined'?chrome:browser;
  const tell=(type,data={})=>ext.runtime.sendMessage({type,...data});
@@ -88,8 +92,8 @@
  }
  const price=n=>(n/100).toFixed(2).replace('.',',')+' ¥';
  function download(rows){
-  const url=URL.createObjectURL(new Blob([JSON.stringify({format:'cargoxxl/pdd-1',rows})],{type:'application/json'}));
-  const link=node('a');link.href=url;link.download='CargoXXL-Pinduoduo.json';
+  const url=URL.createObjectURL(new Blob([JSON.stringify({format:market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows})],{type:'application/json'}));
+  const link=node('a');link.href=url;link.download='CargoXXL-'+shopName+'.json';
   root.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)
  }
  const seenCards=new Map();
@@ -134,10 +138,12 @@
    // Reopening the browser tab can leave a draft whose source rows have
    // not loaded yet. Keep the download and transfer available in that case.
    const available=new Set();
-   source=CargoPdd.scan(document,seenCards);
+   if(market)shopAccount=draft.rows[0].account;
+   source=await readList();
+   if(token!==loadToken)return;
    for(const {ready} of source.cards)if(ready)available.add(ready.id);
    if(draft.rows.some(row=>!available.has(row.id))){
-    showError('Не все выбранные заказы загружены. Прокрути список Pinduoduo и повтори.');return
+    showError('Не все выбранные заказы загружены. Проверь открытый список и повтори.');return
    }
    const accepted=await tell('edit',{id:draft.id});
    if(token!==loadToken)return;
@@ -146,6 +152,11 @@
   }
   plan=next;
   requested=plan?.ids?new Set(plan.ids):null;
+  if(market){
+   source??=await readList();
+   if(token!==loadToken)return;
+   return choose('',source)
+  }
   if(requested){
    const days=[...requested].map(id=>plan.known[id]?.day).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
    range.from=days[0]||'';range.to=days.at(-1)||'';
@@ -157,11 +168,13 @@
   const token=loadToken;
   // Check again on the click. A refreshed list must not leak other dates into the selection.
   const current=new Map();
-  for(const {ready} of CargoPdd.list(document,seenCards))if(ready)current.set(ready.id,ready);
+  const cards=market?(await readList()).cards:CargoPdd.list(document,seenCards);
+  if(token!==loadToken)return;
+  for(const {ready} of cards)if(ready)current.set(ready.id,ready);
   const rows=[];
   for(const entry of picked){
    const prev=entry.ready,row=current.get(prev.id);
-   if(!row||!inRange(row.date.slice(0,10))||row.date!==prev.date||row.cny!==prev.cny||row.path!==prev.path||
+   if(!row||market&&JSON.stringify(row)!==JSON.stringify(prev)||!inRange(row.date.slice(0,10))||row.date!==prev.date||row.cny!==prev.cny||row.path!==prev.path||
       row.qty!==prev.qty||row.original!==prev.original||row.sku!==prev.sku||
       row.stage!==prev.stage||prev.tracking&&row.tracking!==prev.tracking){
     choose('Список изменился. Проверь заказ № '+prev.id+' и отмеченные покупки.');return
@@ -246,7 +259,7 @@
   const photo=node('span','','thumbnail'),fallback=()=>photo.replaceChildren(icon('parcel'));
   if(!path){fallback();return photo}
   const pic=node('img');pic.alt='';pic.referrerPolicy='no-referrer';pic.loading='lazy';
-  pic.onerror=fallback;pic.src='https://img.pddpic.com/'+path+'?imageMogr2/thumbnail/96x';
+  pic.onerror=fallback;pic.src=market?path:'https://img.pddpic.com/'+path+'?imageMogr2/thumbnail/96x';
   photo.append(pic);return photo
  }
  // Store ISO days for the China-time filter. Display the same day-first
@@ -379,10 +392,10 @@
  function choose(note='',source=CargoPdd.scan(document,seenCards)){
   ++loadToken;
   const ready=source.cards.filter(c=>c.ready&&(!requested||requested.has(c.ready.id)));
-  const {orders,loose}=CargoPdd.issues(source,requested);
+  const {orders,loose}=market?{orders:[],loose:[]}:CargoPdd.issues(source,requested);
   let report=false;
   if(requested&&ready.length!==requested.size)note='Найдено '+ready.length+' из '+requested.size+'. Остальные заказы не подтверждены списком.';
-  heading(requested?'Обновление заказов':'Заказы Pinduoduo',true);
+  heading(requested?'Обновление заказов':'Заказы '+shopName,true);
   panel.className='picker';
   const dates=node('div','','dates'),title=node('div','','line'),inputs=node('div','','bounds');
   const results=node('div','','results');
@@ -401,11 +414,50 @@
   inputs.append(start.field,end.field);
   const from=start.input,to=end.input;
   const reset=button('Сбросить',()=>{from.value=to.value='';filter()},'plain');
-  const find=button('Найти заказы',loadMore,'more','search');
+  const find=market?button('Обновить список',async()=>{importFile=null;await refresh()},'more','refresh'):
+   button('Найти заказы',loadMore,'more','search');
   title.append(node('strong','Дата заказа · Китай'),reset);
   dates.append(title,inputs,find);
   const calendar=dateCalendar(dates,find,results,filter);
   const openStart=calendar.bind(start,end),openEnd=calendar.bind(end,start);
+  if(market){
+   const tools=node('div','','shop-tools'),chooser=$('input');
+   chooser.type='file';chooser.accept='.json,application/json';chooser.hidden=true;
+   const fileBtn=button('Загрузить JSON',()=>chooser.click(),'more','download');
+   chooser.onchange=async()=>{
+    const file=chooser.files[0];chooser.value='';
+    if(!file)return;
+    const token=loadToken;
+    if(file.size>32*1024*1024){showError('Файл больше 32 МБ.');return}
+    try{
+     const value=market.parse(await file.text());
+     if(!value)throw Error();
+     const snapshot=await market.snapshot(shopAccount,value);
+     if(token!==loadToken)return;
+     if(!snapshot.cards.length&&!snapshot.issues.length)throw Error();
+     importFile=value;resetChoices();choose('',snapshot)
+    }catch{if(token===loadToken)showError('Не удалось прочитать файл заказов '+shopName+'. Проверь формат JSON.')}
+   };
+   const label=node('label','Аккаунт '+shopName,'line'),account=$('input');
+   account.type='text';account.autocomplete='off';account.maxLength=24;account.value=shopAccount;
+   account.title='Постоянная метка для этого аккаунта. Для второго аккаунта укажи другую.';
+   const apply=button('Применить',async()=>{
+    if(!market.validAccount(account.value.trim())){showError('Метка аккаунта — до 24 латинских букв, цифр, дефисов или подчёркиваний.');return}
+    shopAccount=account.value.trim();resetChoices();await refresh()
+   });
+   account.oninput=()=>{apply.disabled=account.value.trim()===shopAccount;results.inert=!apply.disabled};
+   apply.disabled=true;label.append(account);
+   const accountLine=node('div','','line');accountLine.append(label,apply);
+   tools.append(find,fileBtn,chooser);
+   dates.append(tools,accountLine,node('small',importFile?'Источник — файл JSON. Для возврата к странице нажми «Обновить список».':
+    'Только открытый список. При смене аккаунта задай ему отдельную постоянную метку.'));
+   if(source.issues.length){
+    const warnings=node('details');
+    warnings.append(node('summary','Замечания · '+source.issues.length));
+    for(const text of source.issues)warnings.append(node('small',text));
+    dates.append(warnings)
+   }
+  }
   panel.append(dates,results);
   function filter(){
    calendar.hide();note='';report=false;render()
@@ -452,7 +504,7 @@
     if(rejected.length||loose.length){
      results.append(node('p','Нет готовых к передаче заказов. Открой отчёт выше или повтори поиск после загрузки списка.','notice'));return
     }
-    results.append(node('p',limited?'За этот период заказов пока нет. Нажми «Найти заказы», чтобы проверить весь список.':
+    results.append(node('p',limited?'За этот период заказов пока нет. Проверь даты и загруженные страницы.':
      'Открой «Мои заказы» и дождись появления покупок.','notice'));return
    }
    results.append(orderList(cards,viewFor))
@@ -470,11 +522,13 @@
    variant.title=variant.textContent;
    const meta=node('small','','meta'),day=node('time',dayLabel(ready.date.slice(0,10)));
    day.dateTime=ready.date.slice(0,10);
-   meta.append(day,node('span','№ '+ready.id));
+   meta.append(day,node('span','№ '+(ready.orderId||ready.id)));
    const track=node('small','','track');
    const stage=node('span',stageLabel[ready.stage]||'Нет статуса','stage '+ready.stage);
    stage.prepend(icon(({signed:'done',waiting:'clock',completed:'parcel',refunded:'back'})[ready.stage]||'truck'));
-   track.append(stage,node('span',ready.tracking||'Без трека',ready.tracking?'':'no-track'));
+   const tracks=ready.parcels?.map(p=>p.tracking+' × '+p.qty).join(' · ')||ready.tracking;
+   track.append(stage,node('span',tracks||'Без трека',tracks?'':'no-track'));
+   if(tracks)track.title=tracks;
    body.append(variant,meta,track)
    if(!requested&&plan?.known&&!relevant(ready))
     body.append(node('small','Уже в Cargo XXL. Для повторной передачи отметь вручную.'));
@@ -563,6 +617,7 @@
   if(pending!==loadToken)return;
   const token=++loadToken,rows=job.rows;
   heading('Проверка перед передачей · '+rows.length);
+  if(market)panel.append(node('strong',shopName+' · '+rows[0].account));
   const purchases=rows.filter(r=>r.stage!=='refunded'),returns=rows.length-purchases.length;
   const sum=purchases.reduce((s,r)=>s+r.cny,0),tracks=purchases.filter(r=>r.tracking).length;
   const ok=node('div','','ok'),info=node('div'),actions=node('div','','actions');
@@ -593,7 +648,7 @@
   const reset=button('Очистить и начать заново',async()=>{
    await tell('clear');
    if(token!==loadToken)return;
-   resetChoices();range.from=range.to='';await refresh()
+   resetChoices();importFile=null;range.from=range.to='';await refresh()
   },'plain');
   actions.append(destination,transfer,secondary,reset);
   panel.append(actions,notice)
@@ -607,7 +662,7 @@
    if(job)await showResults(job);else await refresh()
   }catch{
    if(token!==loadToken)return;
-   heading('Заказы Pinduoduo');
+   heading('Заказы '+shopName);
    showError('Не удалось открыть список. Повтори попытку или обнови вкладку.');
    panel.append(button('Повторить',open))
   }

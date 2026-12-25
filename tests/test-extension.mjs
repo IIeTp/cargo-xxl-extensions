@@ -693,3 +693,7 @@ console.log('PASS: auto-selection, exact app requests, source statuses, order id
  assert.equal(received.order,batch.join(','));
  console.log('PASS: authenticated app-side individual and batch requests and receiver.');
 }
+
+await import('./market-taobao.mjs');
+await import('./market-1688.mjs');
+await import('./market-bridge.mjs');
