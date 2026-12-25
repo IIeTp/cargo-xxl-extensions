@@ -119,6 +119,23 @@ async function compare(engine,folder){
   const rows=JSON.parse(fs.readFileSync(await file.path())).rows;
   assert.deepEqual(rows.map(r=>r.id),['261105-10000000000','261105-10000000002']);
   assert.deepEqual(rows.map(r=>r.cny),[1200,1202]);
+  // Change only rendered statuses. The list still says that all are paid.
+  await p.evaluate(()=>{
+   const statuses=document.querySelectorAll('article [data-test="订单状态"]');
+   for(let i=0;i<60;i++)statuses[i].textContent='TEST'
+  });
+  await button('Очистить и начать заново').click();
+  await from.fill('05.11.2026');
+  await button('Причины пропуска · 30').click();
+  assert.equal(await labels.count(),30);
+  assert.equal(await section.locator('.unavailable').count(),30);
+  assert.match(await labels.first().textContent(),/261105-10000000000.*TEST/);
+  for(const [width,height] of widths){
+   await p.setViewportSize({width,height});
+   await snapshot('report-'+width)
+  }
+  await button('К выбору заказов').click();
+  await summary('after report','Выбрано 0 из 60');
   assert.deepEqual(errors,[]);
   console.log('PASS',engine.name(),b.version(),'dates, keyboard, 180 orders, pagination, refresh, draft and JSON');
   return {states,geometry,rows}

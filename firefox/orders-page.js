@@ -33,9 +33,11 @@
  }
  function project(order,id){
   const goods=field(order,'order_goods');
-  if(!Array.isArray(goods)||goods.length!==1||!goods[0])return {id,time:num(field(order,'order_time'))};
+  if(!Array.isArray(goods)||goods.length!==1||!goods[0])
+   return {id,time:num(field(order,'order_time')),multiple:Array.isArray(goods)&&goods.length>1};
   const item=goods[0];
-  const photo=new URL(str(field(item,'thumb_url'),2048),location.origin);
+  let photo;
+  try{photo=new URL(str(field(item,'thumb_url'),2048),location.origin)}catch{photo=new URL(location.origin)}
   // The card and the structured list can name different mirrors of the same file.
   const allowed=['img.pddpic.com','himg.pddugc.com','t00img.yangkeduo.com'].includes(photo.hostname);
   const path=allowed&&!photo.port&&!photo.username&&!photo.password&&/^https?:$/.test(photo.protocol)?photo.pathname.slice(1):'';

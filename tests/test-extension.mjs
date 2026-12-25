@@ -400,6 +400,39 @@ assert.deepEqual(memory['list-5'].rows.map(r=>r.id),[second.orderSn,structured(3
 await listen.close(5);
 console.log('PASS: inclusive China dates, local midnight, inverted, empty, single-day and open ranges.');
 {
+ // A confirmed card with an unsupported list status must remain explainable
+ // after applying dates. No diagnostic-only records may enter the transfer.
+ const blocked=Array.from({length:30},(_,i)=>structured(i+2,{combinedOrderStatus:8}));
+ const otherDay=structured(32,{orderTime:at('2026-03-08T12:00:00Z')});
+ visit([first,...blocked,otherDay].map((_,i)=>listCard(i+1)).join(''),[first,...blocked,otherDay]);
+ await press('Cargo XXL');dates('11.03.2026','11.03.2026');
+ await press('Выбрать все');await press('Причины пропуска · 30');
+ const report=root.querySelector('.items');
+ assert.equal(report.querySelectorAll('.unavailable').length,30);
+ for(const row of blocked)assert.ok(report.textContent.includes(row.orderSn));
+ assert.match(report.textContent,/статус.*8/i);
+ assert.doesNotMatch(report.textContent,/нет оплаты|не оплачен/i);
+ assert.ok(!report.textContent.includes(otherDay.orderSn));
+ await press('К выбору заказов');await press('Собрать выбранные');
+ assert.deepEqual(memory['list-5'].rows.map(row=>row.id),[first.orderSn]);
+ await listen.close(5)
+}
+{
+ visit(listCard(1)+listCard(2),[structured(1,{orderTime:0}),structured(2,{displayAmount:700}),
+  structured(3,{orderGoods:[...first.orderGoods,...second.orderGoods]}),structured(4)]);
+ await press('Cargo XXL');dates('11.03.2026','11.03.2026');
+ await press('Причины пропуска · 4');
+ const report=root.querySelector('.items');
+ assert.equal(report.querySelectorAll('.unavailable').length,4);
+ for(let i=1;i<=4;i++)assert.ok(report.textContent.includes(structured(i).orderSn));
+ assert.match(report.textContent,/без даты/i);
+ assert.match(report.textContent,/6,08.*7,00/);
+ assert.match(report.textContent,/несколько товаров/i);
+ assert.match(report.textContent,/карточк/i);
+ assert.ok(!Array.from(root.querySelectorAll('button')).some(el=>el.textContent==='Собрать выбранные'));
+ await listen.close(5)
+}
+{
  const old=i=>structured(i,{orderTime:at('2026-03-08T12:00:00Z')});
  const {page,model}=visit(listCard(1),[old(1)]);
  const next=[structured(2),old(3),old(4),old(5)];
@@ -576,6 +609,14 @@ assert.equal(await listen.send(put,shopSender),null);
 assert.equal(await listen.send({...put,space:otherSpace,rows:[{id:third}]},shopSender),null);
 await press('Собрать выбранные');
 assert.deepEqual(memory['list-5'].rows.map(r=>r.id),batch);
+await listen.close(5);
+assert.ok((await listen.send({type:'sync',plan,order:batch.join(',')},appSender)).ok);
+const partial=visit(syncCards,[first,arriving]);
+partial.page.window.scrollTo=()=>{};partial.page.window.scrollBy=()=>{};
+await press('Причины пропуска · 1');
+assert.ok(root.querySelector('.items').textContent.includes(third));
+assert.match(root.querySelector('.items').textContent,/Номер не загружен/);
+assert.ok(!root.querySelector('.items').textContent.includes(second.orderSn));
 await listen.close(5);
 delete plan.known[third];
 const many=Array.from({length:125},(_,i)=>'260311-'+(10000000000+i));
