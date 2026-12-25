@@ -134,8 +134,8 @@
    // Reopening the browser tab can leave a draft whose source rows have
    // not loaded yet. Keep the download and transfer available in that case.
    const available=new Set();
-   source=CargoPdd.list(document,seenCards);
-   for(const {ready} of source)if(ready)available.add(ready.id);
+   source=CargoPdd.scan(document,seenCards);
+   for(const {ready} of source.cards)if(ready)available.add(ready.id);
    if(draft.rows.some(row=>!available.has(row.id))){
     showError('Не все выбранные заказы загружены. Прокрути список Pinduoduo и повтори.');return
    }
@@ -164,7 +164,7 @@
    if(!row||!inRange(row.date.slice(0,10))||row.date!==prev.date||row.cny!==prev.cny||row.path!==prev.path||
       row.qty!==prev.qty||row.original!==prev.original||row.sku!==prev.sku||
       row.stage!==prev.stage||prev.tracking&&row.tracking!==prev.tracking){
-    choose('Список изменился. Проверь отмеченные покупки.');return
+    choose('Список изменился. Проверь заказ № '+prev.id+' и отмеченные покупки.');return
    }
    rows.push(row)
   }
@@ -186,9 +186,9 @@
   heading('Поиск заказов · '+periodLabel());
   const status=node('p','Читаю покупки…'),progress=$('progress');
   status.setAttribute('role','status');progress.setAttribute('aria-label','Поиск заказов');
-  function finish(note,cards){
+  function finish(note,snapshot){
    if(loadToken!==token)return;
-   restorePage();choose(note,cards)
+   restorePage();choose(note,snapshot)
   }
   panel.append(status,progress,button('Остановить загрузку',()=>finish('Поиск остановлен. Показаны уже найденные покупки.')));
   try{
@@ -221,20 +221,20 @@
     for(const {ready} of cards){
      if(ready&&(!requested||requested.has(ready.id))&&inRange(ready.date.slice(0,10)))count++
     }
-    if(requested&&count===requested.size){finish('Найдены все запрошенные заказы.',cards);return}
+    if(requested&&count===requested.size){finish('Найдены все запрошенные заказы.',snapshot);return}
     status.textContent='Просмотрено '+scanned.size+' · Найдено '+count+(oldest?' · Дошли до '+dayLabel(oldest):'');
     // A pinned or out-of-order older card alone must not end the search.
     // Wait for a group or two consecutive single rows before stopping.
     if(added)olderBatches=older===added?olderBatches+1:0;
     if(olderBatches&&(added>1||olderBatches>=2)){
-     finish('Дошли до заказов раньше '+dayLabel(range.from)+'.',cards);return
+     finish('Дошли до заказов раньше '+dayLabel(range.from)+'.',snapshot);return
     }
     const size=seenCards.size+cards.length+count;
     stale=!added&&previous===size?stale+1:0;
     previous=size
    }
    if(stale>=7){
-    finish('Новых строк пока нет. Если список загрузился не полностью, повтори поиск.',snapshot.cards);return
+    finish('Новых строк пока нет. Если список загрузился не полностью, повтори поиск.',snapshot);return
    }
    window.scrollBy(0,-260);
    await sleep(140);if(token!==loadToken)return;
@@ -376,13 +376,13 @@
   return {bind,hide}
  }
  const pageSize=60;
- function choose(note='',source=CargoPdd.list(document,seenCards)){
+ function choose(note='',source=CargoPdd.scan(document,seenCards)){
   ++loadToken;
-  const all=requested?source.filter(c=>c.ready&&requested.has(c.ready.id)):source;
-  const ready=all.filter(c=>c.ready);
+  const ready=source.cards.filter(c=>c.ready&&(!requested||requested.has(c.ready.id)));
+  const {orders,loose}=CargoPdd.issues(source,requested);
+  let report=false;
   if(requested&&ready.length!==requested.size)note='Найдено '+ready.length+' из '+requested.size+'. Остальные заказы не подтверждены списком.';
-  const skipped=all.length-ready.length;
-  heading((requested?'Обновление заказов':'Заказы Pinduoduo')+(skipped?' · Пропущено '+skipped:''),true);
+  heading(requested?'Обновление заказов':'Заказы Pinduoduo',true);
   panel.className='picker';
   const dates=node('div','','dates'),title=node('div','','line'),inputs=node('div','','bounds');
   const results=node('div','','results');
@@ -408,7 +408,7 @@
   const openStart=calendar.bind(start,end),openEnd=calendar.bind(end,start);
   panel.append(dates,results);
   function filter(){
-   calendar.hide();note='';render()
+   calendar.hide();note='';report=false;render()
   }
   function render(){
    // Release the previous list and its selection totals before reusing a row.
@@ -427,10 +427,31 @@
    }
    range.from=first;range.to=last;
    const limited=first||last;
-   const cards=limited?ready.filter(c=>inRange(c.ready.date.slice(0,10))):all;
+   const cards=limited?ready.filter(c=>inRange(c.ready.date.slice(0,10))):ready;
+   const rejected=orders.filter(c=>!c.day||inRange(c.day));
+   const unknown=rejected.filter(c=>!c.day).length;
+   if(source.page.invalid)results.append(node('p','Данные списка пришли не полностью. Обнови вкладку и повтори поиск.','error'));
+   if(report){
+    const back=button('К выбору заказов',()=>{report=false;render()},'','back');
+    const summary=['Заказов с номером · '+rejected.length];
+    if(unknown)summary.push('из них без даты · '+unknown);
+    if(loose.length)summary.push('карточек без номера · '+loose.length);
+    results.append(back,node('p',summary.join(' · '),'hint'));
+    if(limited&&(unknown||loose.length))results.append(node('small','Для записей без даты период неизвестен.'));
+    if(loose.length)results.append(node('small','Карточки без номера могут относиться к тем же заказам.'));
+    results.append(orderList(rejected.concat(loose),viewFor));
+    back.focus?.({preventScroll:true});return
+   }
+   if(rejected.length||loose.length){
+    const label=rejected.length?'Причины пропуска · '+rejected.length:'Карточки без номера · '+loose.length;
+    results.append(button(label,()=>{report=true;render()},'more','next'))
+   }
    if(note)results.append(node('p',note,'hint'));
    else if(!plan?.known&&cards.length)results.append(node('p','Для автовыбора войди в Cargo XXL в этом браузере.','hint'));
    if(!cards.length){
+    if(rejected.length||loose.length){
+     results.append(node('p','Нет готовых к передаче заказов. Открой отчёт выше или повтори поиск после загрузки списка.','notice'));return
+    }
     results.append(node('p',limited?'За этот период заказов пока нет. Нажми «Найти заказы», чтобы проверить весь список.':
      'Открой «Мои заказы» и дождись появления покупок.','notice'));return
    }
@@ -438,11 +459,11 @@
   }
   render()
  }
- function orderRow({item,ready,reason}){
+ function orderRow({item,ready,reason,id,day}){
   const check=node('input');check.type='checkbox';check.disabled=!ready;
   const row=node('label'),body=node('span','','info'),line=node('span','','line');
-  const name=node('strong',item.original);
-  name.title=item.original;
+  const name=node('strong',item.original||'Заказ Pinduoduo');
+  name.title=name.textContent;
   line.append(name,node('b',item.cny?price(item.cny):'—'));body.append(line);
   if(ready){
    const variant=node('small',item.qty+' шт.'+(item.sku?' · '+item.sku:''),'variant');
@@ -455,7 +476,12 @@
    stage.prepend(icon(({signed:'done',waiting:'clock',completed:'parcel',refunded:'back'})[ready.stage]||'truck'));
    track.append(stage,node('span',ready.tracking||'Без трека',ready.tracking?'':'no-track'));
    body.append(variant,meta,track)
-  }else body.append(node('small',reason,'unavailable'));
+   if(!requested&&plan?.known&&!relevant(ready))
+    body.append(node('small','Уже в Cargo XXL. Для повторной передачи отметь вручную.'));
+  }else{
+   const meta=node('small',(day?dayLabel(day):'Без даты')+' · '+(id?'№ '+id:'Без номера'),'meta');
+   body.append(meta,node('small',reason,'unavailable'))
+  }
   row.append(check,thumbnail(item.path),body);
   return {row,check}
  }
@@ -465,7 +491,7 @@
  function orderList(cards,viewFor){
   const options=cards.filter(c=>c.ready),bar=node('div','','bar'),list=node('div','','items'),total=node('div','','summary');
   const content=document.createDocumentFragment();
-  list.tabIndex=0;list.setAttribute('role','group');list.setAttribute('aria-label','Заказы за выбранный период');
+  list.tabIndex=0;list.setAttribute('role','group');list.setAttribute('aria-label',options.length?'Заказы за выбранный период':'Причины пропуска');
   total.setAttribute('aria-live','polite');total.setAttribute('aria-atomic','true');
   const collect=button('Собрать выбранные',()=>start(options.filter(c=>selected(c.ready))),'primary','next');
   const boxes=new Map();
@@ -529,7 +555,6 @@
   }
   appendCards();content.append(list);
   if(options.length)content.append(total,collect);
-  else content.append(node('p','Нет доступных покупок. Проверь причины пропуска в списке.','notice'));
   update();return content
  }
  async function showResults(job){

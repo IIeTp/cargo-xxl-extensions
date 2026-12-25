@@ -610,6 +610,14 @@ assert.equal(await listen.send({...put,space:otherSpace,rows:[{id:third}]},shopS
 await press('Собрать выбранные');
 assert.deepEqual(memory['list-5'].rows.map(r=>r.id),batch);
 await listen.close(5);
+assert.ok((await listen.send({type:'sync',plan,order:batch.join(',')},appSender)).ok);
+const partial=visit(syncCards,[first,arriving]);
+partial.page.window.scrollTo=()=>{};partial.page.window.scrollBy=()=>{};
+await press('Причины пропуска · 1');
+assert.ok(root.querySelector('.items').textContent.includes(third));
+assert.match(root.querySelector('.items').textContent,/Номер не загружен/);
+assert.ok(!root.querySelector('.items').textContent.includes(second.orderSn));
+await listen.close(5);
 delete plan.known[third];
 const many=Array.from({length:125},(_,i)=>'260311-'+(10000000000+i));
 const known=Object.fromEntries(many.map(id=>[id,{day:'2026-03-11',refresh:false}]));
