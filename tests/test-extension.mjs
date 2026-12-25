@@ -149,6 +149,23 @@ for(const patch of [{orderAmount:'6.08',orderAmountCent:609},{orderAmount:'6.09'
 }
 assert.equal(pageSource(html(list),[first,{...first,orderSn:second.orderSn}]).read()[0].ready,null);
 {
+ // The review prompt is a card label, not evidence of payment or delivery.
+ const card=listCard(1,'待评价');
+ for(const prompt of ['待评价','交易成功','']){
+  const row=structured(1,{orderStatusPrompt:prompt});
+  const model=pageSource(html(card),[row]);
+  assert.equal(model.read()[0].ready?.stage,'completed');
+  model.xhr([snake({...row,combinedOrderStatus:3,orderStatusPrompt:'待收货'})]);
+  assert.equal(model.read()[0].ready?.stage,'transit');
+  model.xhr([snake({...row,orderStatusPrompt:'包裹已签收'})]);
+  assert.equal(model.read()[0].ready?.stage,'signed')
+ }
+ for(const patch of [{payStatus:0},{payStatus:4},{combinedOrderStatus:5},{combinedOrderStatus:8},
+  {orderStatusPrompt:'退款中'},{orderStatusPrompt:'交易已取消'},{orderAmountCent:609},{displayAmount:609}])
+  assert.equal(pageSource(html(card),[structured(1,patch)]).read()[0].ready,null,JSON.stringify(patch));
+ assert.equal(pageSource(html(listCard(1,'待评价退款中')),[first]).read()[0].ready,null)
+}
+{
  const refund=structured(1,{combinedOrderStatus:7,orderStatusPrompt:'退款成功',payStatus:4,trackingNumber:''});
  const card=listCard(1,'退款成功');
  const returned=pageSource(html(card),[refund]).read()[0].ready;
@@ -399,6 +416,18 @@ await press('Выбрать все');await press('Собрать выбранн�
 assert.deepEqual(memory['list-5'].rows.map(r=>r.id),[second.orderSn,structured(3).orderSn]);
 await listen.close(5);
 console.log('PASS: inclusive China dates, local midnight, inverted, empty, single-day and open ranges.');
+{
+ const waiting=Array.from({length:29},(_,i)=>structured(i+1,{orderStatusPrompt:'待评价'}));
+ const {model}=visit(waiting.map((_,i)=>listCard(i+1,'待评价')).join(''),waiting.slice(0,10));
+ model.xhr(snake(waiting.slice(10)));
+ await press('Cargo XXL');dates('11.03.2026','11.03.2026');
+ await press('Выбрать все');await press('Собрать выбранные');
+ const draft=memory['list-5'].rows;
+ assert.deepEqual(draft.map(r=>r.id),waiting.map(o=>o.orderSn));
+ assert.ok(draft.every((r,i)=>r.paid&&r.cny===608&&r.stage==='completed'&&r.tracking===waiting[i].trackingNumber));
+ await listen.close(5);
+ console.log('PASS: 29 orders awaiting review, initial and subsequent pages, date filter and verified draft.')
+}
 {
  // A confirmed card with an unsupported list status must remain explainable
  // after applying dates. No diagnostic-only records may enter the transfer.

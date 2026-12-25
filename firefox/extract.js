@@ -169,7 +169,8 @@ var CargoPdd=(()=>{
   const cny=paidAmount(card),original=content(name),qty=Number(q?.[1]),sku=q?.[2]||'';
   const item={original,sku,qty,path,cny,status},key=keyFor(path,original,sku,qty,cny,status);
   let reason='';
-  if(!/^(退款成功|交易成功|已完成|待发货|待收货|已发货|运输中|已签收|已妥投|商家已发货)$/.test(status))
+  // 待评价 asks for a review. Keep payment and shipment checks in fromList.
+  if(!/^(退款成功|交易成功|已完成|待评价|待发货|待收货|已发货|运输中|已签收|已妥投|商家已发货)$/.test(status))
    reason=statusIssue(status)||'Незнакомый статус карточки «'+status.slice(0,60)+'». Проверь его в Pinduoduo.';
   else if(card.querySelectorAll(titleSel).length!==1)reason=multipleReason;
   else if(!cny||cny>999999999)reason='Не удалось однозначно прочитать сумму «实付» в карточке. Проверь итог оплаты.';

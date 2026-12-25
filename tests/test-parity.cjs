@@ -26,6 +26,11 @@ async function compare(engine,folder){
   const {scripts,...data}=page(folder,180);
   await p.evaluate(fixture,data);
   await p.evaluate(()=>{
+   const statuses=document.querySelectorAll('article [data-test="订单状态"]');
+   for(let i=0;i<29;i++){
+    statuses[i].textContent='待评价';
+    Object.assign(source.rawData.ordersStore.orders[i],{combinedOrderStatus:4,payStatus:2,orderStatusPrompt:'待评价'})
+   }
    const stubSend=stub.runtime.sendMessage;
    const known=Object.fromEntries(source.rawData.ordersStore.orders.slice(2).map(o=>[o.orderSn,{refresh:false}]));
    let job=null;
@@ -119,6 +124,7 @@ async function compare(engine,folder){
   const rows=JSON.parse(fs.readFileSync(await file.path())).rows;
   assert.deepEqual(rows.map(r=>r.id),['261105-10000000000','261105-10000000002']);
   assert.deepEqual(rows.map(r=>r.cny),[1200,1202]);
+  assert.ok(rows.every(r=>r.paid&&r.stage==='completed'));
   // Change only rendered statuses. The list still says that all are paid.
   await p.evaluate(()=>{
    const statuses=document.querySelectorAll('article [data-test="订单状态"]');
