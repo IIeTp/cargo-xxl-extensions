@@ -27,7 +27,8 @@ command('orders',async()=>{
 for(const [id,market] of [['orders1688','1688'],['ordersTaobao','taobao']])command(id,async()=>{
  const url=new URL(CargoShops[market]);
  const tabs=await ext.tabs.query({currentWindow:true,url:url.origin+'/*'});
- const tab=tabs.find(t=>t.url&&cargoShop(new URL(t.url))===market);
+ const lists=tabs.filter(t=>t.url&&cargoShop(new URL(t.url))===market);
+ const tab=lists.find(t=>t.active)||lists[0];
  if(!tab)return ext.runtime.sendMessage({type:'open-orders',market});
  try{await ext.tabs.sendMessage(tab.id,{type:'open'})}
  catch{throw Error('Обнови вкладку заказов и разреши расширению доступ к этой площадке.')}

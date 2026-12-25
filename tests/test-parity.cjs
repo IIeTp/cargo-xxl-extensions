@@ -15,6 +15,57 @@ for(const key of ['version','permissions','host_permissions','optional_host_perm
  assert.deepEqual(manifests[0][key],manifests[1][key],key)
 }
 const widths=[[320,640],[390,840],[768,800],[1024,840],[1440,980]];
+// Run the packaged adapters on isolated buyer-page fixtures in secure contexts.
+// No marketplace traffic, extensions, login or API keys are needed.
+async function checkShopPanels(browser,folder){
+ const packets=[];
+ const manifest=JSON.parse(fs.readFileSync(path.join(folder,'manifest.json')));
+ for(const [market,url,html] of [
+  ['taobao','https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
+   '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
+  ['1688','https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html',
+   '<div class="order-item" data-order-id="9577312345678901234"><time>2026-09-02 21:45</time><b class="order-status">待收货</b><div class="order-item-entry"><span class="product-name">衬衫</span><b class="quantity">2</b><span class="item-paid">￥9</span></div></div>']
+ ]){
+  const p=await browser.newPage({locale:'ru-RU',serviceWorkers:'block'}),errors=[];
+  p.setDefaultTimeout(5000);
+  p.on('pageerror',err=>errors.push(err.message));
+  await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><body>'+html}):r.abort());
+  await p.goto(url);
+  const scripts=manifest.content_scripts.find(c=>c.matches.some(m=>url.startsWith(m.slice(0,-1)))&&c.js.includes('market.js')).js;
+  await p.evaluate(()=>{
+   window.testBridge={runtime:{
+    onMessage:{addListener(){}},
+    sendMessage:async m=>{
+     if(m.type==='plan')return {known:{},space:'a'.repeat(24),origin:'http://127.0.0.1:8777'};
+     if(m.type==='put')return {...m,id:'draft'};
+     if(m.type==='destination')return 'http://127.0.0.1:8777';
+     return null
+    }
+   }}
+  });
+  const body=scripts.map(s=>fs.readFileSync(path.join(folder,s),'utf8')).join('\n').replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})");
+  await p.addScriptTag({content:'(function(browser){'+body+'\n})(testBridge)'});
+  const section=p.locator('section'),button=name=>section.getByRole('button',{name,exact:true});
+  await button('Cargo XXL').click();
+  await section.locator('.items label').waitFor();
+  for(const [width,height] of widths){
+   await p.setViewportSize({width,height});
+   const extra=await section.evaluate(s=>s.scrollWidth-s.clientWidth);
+   assert.ok(extra<=1,market+' '+width+' horizontal overflow '+extra)
+  }
+  await button('Собрать выбранные').click();
+  const [file]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
+  const packet=JSON.parse(fs.readFileSync(await file.path()));
+  assert.equal(packet.format,'cargoxxl/market-1');
+  assert.equal(packet.rows.length,1);
+  assert.equal(packet.rows[0].market,market);
+  assert.equal(packet.rows[0].cny,market==='1688'?900:1950);
+  assert.deepEqual(errors,[]);
+  packets.push(packet);
+  await p.close()
+ }
+ return packets
+}
 async function compare(engine,folder){
  const b=await engine.launch(engine===chromium?{channel:'chromium'}:{});
  const errors=[],geometry={},states={};
@@ -144,12 +195,14 @@ async function compare(engine,folder){
   await summary('after report','Выбрано 0 из 60');
   assert.deepEqual(errors,[]);
   console.log('PASS',engine.name(),b.version(),'dates, keyboard, 180 orders, pagination, refresh, draft and JSON');
-  return {states,geometry,rows}
+  const shops=await checkShopPanels(b,folder);
+  console.log('PASS',engine.name(),'Taobao and 1688 purchase panel, five sizes and downloaded packets');
+  return {states,geometry,rows,shops}
  }finally{await b.close()}
 }
 (async()=>{
  const a=await compare(firefox,roots[0]),b=await compare(chromium,roots[1]);
- assert.deepEqual(a.states,b.states);assert.deepEqual(a.rows,b.rows);
+ assert.deepEqual(a.states,b.states);assert.deepEqual(a.rows,b.rows);assert.deepEqual(a.shops,b.shops);
  let max=0;
  for(const [key,boxes] of Object.entries(a.geometry)){
   for(const [sel,box] of Object.entries(boxes)){
