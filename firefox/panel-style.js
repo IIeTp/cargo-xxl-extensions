@@ -179,7 +179,7 @@ button.more:hover:enabled{background:var(--tint-hover);border-color:transparent}
 .summary .value{color:var(--accent);font-size:22px;letter-spacing:-.02em;line-height:28px}
 .summary small,.ok small{margin-top:3px}
 .summary strong{font-size:15px}
-.items button.plain{margin:8px auto;color:var(--accent)}
+.results>button.plain{margin:auto;color:var(--accent)}
 
 /* Progress, transfer review and feedback */
 .notice,.error{padding:12px;background:var(--soft);border-radius:var(--radius-field);color:var(--ink)}

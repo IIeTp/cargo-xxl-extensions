@@ -536,7 +536,6 @@
   const more=button('Показать ещё',appendCards,'plain','down');
   function appendCards(){
    const firstNew=shown;
-   more.remove();
    const next=Math.min(shown+pageSize,cards.length);
    for(;shown<next;shown++){
     const entry=cards[shown],row=entry.ready;
@@ -550,10 +549,12 @@
     }
     list.append(label)
    }
-   if(shown<cards.length)list.append(more);
+   more.hidden=shown>=cards.length;
    if(firstNew)list.children[firstNew].querySelector('input')?.focus()
   }
-  appendCards();content.append(list);
+  // Keep the action outside virtual rows. Their measured heights change as
+  // they scroll into view, and must not move the button during a click.
+  appendCards();content.append(list,more);
   if(options.length)content.append(total,collect);
   update();return content
  }
