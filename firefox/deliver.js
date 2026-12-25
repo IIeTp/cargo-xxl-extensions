@@ -20,7 +20,7 @@
   const order=inbox.dataset.order;
   try{
    const data=await plan();
-   const result=data&&await ext.runtime.sendMessage({type:'sync',order,market:inbox.dataset.market||'pdd',plan:data});
+   const result=data&&await ext.runtime.sendMessage({type:'sync',order,market:inbox.dataset.market||'pdd',alias:inbox.dataset.alias,plan:data});
    inbox.dataset.reply=result?.ok?'ok':result?.empty?'empty':'failed'
   }catch{inbox.dataset.reply='failed'}
   inbox.dispatchEvent(new Event('cargo-xxl-opened'))

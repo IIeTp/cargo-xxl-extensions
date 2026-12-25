@@ -134,6 +134,7 @@
   }
   let source;
   if(plan?.space!==next?.space||plan?.origin!==next?.origin)resetChoices();
+  if(market&&next?.alias)shopAccount=next.alias;
   if(draft){
    // Reopening the browser tab can leave a draft whose source rows have
    // not loaded yet. Keep the download and transfer available in that case.
@@ -168,7 +169,8 @@
   const token=loadToken;
   // Check again on the click. A refreshed list must not leak other dates into the selection.
   const current=new Map();
-  const cards=market?(await readList()).cards:CargoPdd.list(document,seenCards);
+  const snapshot=market?await readList():null;
+  const cards=market?snapshot.cards:CargoPdd.list(document,seenCards);
   if(token!==loadToken)return;
   for(const {ready} of cards)if(ready)current.set(ready.id,ready);
   const rows=[];
@@ -177,7 +179,7 @@
    if(!row||market&&JSON.stringify(row)!==JSON.stringify(prev)||!inRange(row.date.slice(0,10))||row.date!==prev.date||row.cny!==prev.cny||row.path!==prev.path||
       row.qty!==prev.qty||row.original!==prev.original||row.sku!==prev.sku||
       row.stage!==prev.stage||prev.tracking&&row.tracking!==prev.tracking){
-    choose('Список изменился. Проверь заказ № '+prev.id+' и отмеченные покупки.');return
+    choose('Список изменился. Проверь заказ № '+(prev.orderId||prev.id)+' и отмеченные покупки.',snapshot??undefined);return
    }
    rows.push(row)
   }
@@ -446,6 +448,7 @@
     shopAccount=account.value.trim();resetChoices();await refresh()
    });
    account.oninput=()=>{apply.disabled=account.value.trim()===shopAccount;results.inert=!apply.disabled};
+   account.readOnly=!!requested;apply.hidden=!!requested;
    apply.disabled=true;label.append(account);
    const accountLine=node('div','','line');accountLine.append(label,apply);
    tools.append(find,fileBtn,chooser);

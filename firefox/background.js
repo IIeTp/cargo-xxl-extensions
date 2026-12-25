@@ -44,11 +44,13 @@ async function handle(message,sender){
   const requested=order?new Set(order.split(',')):null;
   const market=message.market||'pdd';
   if(!Object.hasOwn(CargoShops,market))return;
+  const alias=market==='pdd'?null:message.alias||'main';
+  if(alias!==null&&(typeof alias!=='string'||!/^[a-zA-Z0-9_-]{1,24}$/.test(alias)))return;
   const ids=Object.keys(plan.known).filter(id=>(market==='pdd'?/^\d{6}-\d{10,24}$/.test(id):
    id.startsWith(market==='1688'?'a8-':'tb-')&&/^[a-z0-9]{2}-[a-f0-9]{32}$/.test(id))&&(requested?requested.has(id):plan.known[id].refresh));
   if(!ids.length)return {empty:true};
   const target=await ext.tabs.create({url:CargoShops[market]});
-  await memory.set({[intentKey(target.id)]:{origin:page.origin,space:plan.space,ids,time:Date.now()}});
+  await memory.set({[intentKey(target.id)]:{origin:page.origin,space:plan.space,ids,market,alias,time:Date.now()}});
   return {ok:true}
  }
  if((message.type==='receive'||message.type==='saved')&&page.pathname==='/'){
@@ -89,8 +91,8 @@ async function handle(message,sender){
   const intent=await read(intentKey(tab));
   const plan=await planFor(origin);
   if(intent&&Date.now()-intent.time<lifetime){
-   if(origin!==intent.origin||plan?.space!==intent.space)return {blocked:true};
-   return {...plan,ids:intent.ids}
+   if((intent.market||'pdd')!==market||origin!==intent.origin||plan?.space!==intent.space)return {blocked:true};
+   return intent.alias?{...plan,ids:intent.ids,alias:intent.alias}:{...plan,ids:intent.ids}
   }
   return plan
  }
@@ -123,7 +125,8 @@ async function handle(message,sender){
   const intent=await read(intentKey(tab));
   if(intent&&Date.now()-intent.time<lifetime){
    const requested=new Set(intent.ids);
-   if(intent.space!==message.space||intent.origin!==message.origin||message.rows.some(row=>!requested.has(row?.id)))return null
+   if((intent.market||'pdd')!==market||intent.space!==message.space||intent.origin!==message.origin||
+      message.rows.some(row=>!requested.has(row?.id)||intent.alias&&row.account!==intent.alias))return null
   }
   const next={id:crypto.randomUUID(),rows:message.rows,time:Date.now()};
   if(market!=='pdd')next.market=market;
