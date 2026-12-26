@@ -8,23 +8,32 @@ async function taobaoLogistics(orderId){
  if(typeof client?.request!=='function')return {error:'client'};
  const api='mtop.taobao.logistics.detailorlist.query';
  function failure(packet){
-  const code=String(packet?.ret?.[0]||'').split('::')[0];
-  if(/SESSION|LOGIN|AUTH|UNAUTHORIZED|FORBIDDEN|PERMISSION/.test(code))return {error:'login'};
-  if(/VALIDATE|LIMIT|TRAFFIC|FREQUENT|RISK|CAPTCHA|THROTTL/.test(code))return {error:'limited'};
+  // Only return a category. MTOP messages may include private data.
+  const ret=packet?.ret;
+  const code=String((Array.isArray(ret)?ret[0]:ret)||'').split('::')[0];
+  if(/VALIDATE|LIMIT|TRAFFIC|FREQUENT|RISK|CAPTCHA|THROTTL|FLOW_CONTROL/.test(code))return {error:'limited'};
+  if(/SESSION|LOGIN/.test(code))return {error:'login'};
+  if(/AUTH|FORBIDDEN|PERMISSION|ILLEGAL_ACCESS|ACCESS_DENIED|TOKEN|SIGN_ERROR/.test(code))return {error:'denied'};
+  if(/API_NOT_FOUND|API_NOT_EXIST|API_VERSION/.test(code))return {error:'api'};
+  if(/TIMEOUT/.test(code))return {error:'timeout'};
+  if(/NETWORK|ABORT|REQUEST_ERROR/.test(code))return {error:'network'};
   if(/NOT_EXIST|NOT_FOUND|NO_LOGISTIC|NO_PACKAGE|EMPTY/.test(code))return {error:'empty'};
+  if(/^FAIL_BIZ_/.test(code))return {error:'business'};
+  if(!code)return {error:'sdk'};
   return {error:'failed'}
  }
  let timer;
  try{
   const result=await Promise.race([
    new Promise((resolve,reject)=>{
-    const task=client.request({api,v:'1.0',type:'get',data:{orderId},timeout:10000},resolve,reject);
+    const task=client.request({api,v:'1.0',type:'get',dataType:'json',data:{orderId},timeout:10000},resolve,reject);
     if(typeof task?.then==='function')task.then(resolve,reject)
    }),
    new Promise(resolve=>{timer=setTimeout(()=>resolve(null),12000)})
   ]);
   if(!result)return {error:'timeout'};
-  if(result.api!==api||result.v!=='1.0'||!/^SUCCESS(?:$|::)/.test(result.ret?.[0]))return failure(result);
+  if(!/^SUCCESS(?:$|::)/.test(result.ret?.[0]))return failure(result);
+  if(result.api!==api||result.v!=='1.0')return {error:'format'};
   const info=result.data?.global?.utData,cells=result.data?.data;
   if(!info&&!cells?.package&&!cells?.popupBodyCompony)return {error:'empty'};
   if(info?.orderId!==orderId)return {error:'mismatch'};

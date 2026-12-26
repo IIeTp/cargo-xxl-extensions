@@ -544,7 +544,13 @@
     results.append(button(label,()=>{report=true;render()},'more','next'))
    }
    if(note)results.append(node('p',note,'hint'));
-   else if(!plan?.known&&cards.length)results.append(node('p','Для автовыбора войди в Cargo XXL в этом браузере.','hint'));
+   else if(!plan?.known&&cards.length){
+    const address=plan?.origin||'Cargo XXL';
+    const hint=plan?.unavailable==='tab'?'Для автовыбора открой '+address+' в этом браузере и обнови панель.':
+     plan?.unavailable==='account'?'Проверь вход в '+address+' и обнови панель.':
+     'Для автовыбора обнови вкладку '+address+', затем эту панель.';
+    results.append(node('p',hint,'hint'))
+   }
    if(!cards.length){
     if(rejected.length||loose.length){
      results.append(node('p','Нет готовых к передаче заказов. Открой отчёт выше или повтори поиск после загрузки списка.','notice'));return
@@ -622,6 +628,10 @@
   const work=CargoPages.ordered([...groups]);
   const errors={missing:'Заказ исчез со страницы.',client:'Клиент Taobao ещё не загрузился. Обнови вкладку.',
    login:'Проверь вход в Taobao.',limited:'Taobao ограничил запросы. Проверь уведомления магазина.',
+   bridge:'Не удалось запустить проверку в этой вкладке. Обнови расширение и страницу.',
+   denied:'Taobao отклонил доступ к логистике.',api:'Метод логистики Taobao недоступен.',
+   network:'Ошибка сети при запросе логистики.',sdk:'Клиент Taobao не вернул ответ API.',
+   format:'Неожиданный формат ответа логистики Taobao.',business:'Taobao не выдал доставку по этому заказу.',
    timeout:'Taobao не ответил вовремя.',mismatch:'Номер заказа или трек не совпадает.',
    empty:'Taobao не указал трек.',ambiguous:'Проверь состав посылок.',failed:'Taobao не подтвердил данные доставки.'};
   heading('Доставка Taobao');
@@ -661,10 +671,10 @@
    }
    else if(entries.length===1&&market.remember(entries[0].ready,result)){found++;consecutive=0}
    else{
-    const reason=result?.error||'failed';
+    const reason=result?.error||(result?'failed':'bridge');
     failures.push('№ '+orderId+' · '+(errors[reason]||errors.failed));
-    if(['login','limited','client','missing','mismatch'].includes(reason))break;
-    consecutive=['failed','timeout'].includes(reason)?consecutive+1:0;
+    if(['login','limited','client','missing','mismatch','denied','api','bridge','format','sdk'].includes(reason))break;
+    consecutive=['failed','timeout','network','business'].includes(reason)?consecutive+1:0;
     if(consecutive>=3)break
    }
    if(checked<work.length)await sleep(500)

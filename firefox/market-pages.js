@@ -125,9 +125,10 @@ const CargoPages=(()=>{
  function ordered(groups){
   if(!batch)return groups;
   const index=new Map();
-  batch.parts.forEach((s,i)=>s.page.ids.forEach(id=>index.set(id,i)));
-  const sign=batch.at===0?1:-1;
-  return groups.sort((a,b)=>sign*(index.get(a[0])-index.get(b[0])))
+  // The list walk finishes on the oldest page. Start logistics in list
+  // order, so stale orders cannot exhaust retries before newer purchases.
+  batch.parts.forEach((s,i)=>s.page.ids.forEach(id=>{if(!index.has(id))index.set(id,i)}));
+  return groups.sort((a,b)=>index.get(a[0])-index.get(b[0]))
  }
  async function focus(id,read,active){
   const group=batch;

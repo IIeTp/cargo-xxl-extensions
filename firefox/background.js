@@ -12,17 +12,20 @@ async function jobFor(tab){
 }
 // Ask an already authenticated Cargo tab for order numbers, dates and refresh flags only.
 async function planFor(origin){
- if(!ext.tabs.query)return null;
+ if(!ext.tabs.query)return {origin,unavailable:'reload'};
  const matches=CargoServer.access(origin).origins;
  const tabs=await ext.tabs.query({url:matches});
+ let unavailable='tab';
  for(const t of tabs){
   if(!t.url||new URL(t.url).origin!==origin||new URL(t.url).pathname!=='/')continue;
+  if(unavailable==='tab')unavailable='reload';
   try{
    const plan=await ext.tabs.sendMessage(t.id,{type:'cargo-plan',origin});
    if(plan?.known&&/^[a-f0-9]{24}$/.test(plan.space))return {...plan,origin}
+   if(plan===null)unavailable='account'
   }catch{}
  }
- return null
+ return {origin,unavailable}
 }
 const intentKey=id=>'refresh-'+id,openKey=id=>'open-'+id;
 async function lookupParcel(message,sender){
@@ -32,8 +35,9 @@ async function lookupParcel(message,sender){
  const [frame]=await ext.scripting.executeScript({target:{tabId:sender.tab.id,frameIds:[0]},
   world:'MAIN',func:taobaoLogistics,args:[orderId]});
  const data=frame?.result;
- if(frame?.frameId!==0||!data)return {error:'failed'};
- if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty'].includes(data.error)?data.error:'failed'};
+ if(frame?.frameId!==0||!data)return {error:'bridge'};
+ if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty',
+  'denied','api','format','network','sdk','business'].includes(data.error)?data.error:'failed'};
  if(data.orderId!==orderId||typeof data.tracking!=='string'||!/^[A-Z0-9]{6,48}$/.test(data.tracking)||
     typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};
  return {orderId,tracking:data.tracking,carrier:data.carrier,signed:data.signed===true}
@@ -154,7 +158,7 @@ let tail=Promise.resolve();
 ext.runtime.onMessage.addListener((message,sender,reply)=>{
  // A slow logistics response must not block other tabs or the transfer queue.
  if(message.type==='taobao-track'){
-  lookupParcel(message,sender).then(reply,()=>reply({error:'failed'}));
+  lookupParcel(message,sender).then(reply,()=>reply({error:'bridge'}));
   return true
  }
  const result=tail.then(()=>handle(message,sender));
