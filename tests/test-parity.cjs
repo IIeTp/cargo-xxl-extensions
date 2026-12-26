@@ -30,7 +30,28 @@ async function checkShopPanels(browser,folder){
   p.setDefaultTimeout(5000);
   p.on('pageerror',err=>errors.push(err.message));
   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><body>'+html}):r.abort());
+  const main=manifest.content_scripts.find(c=>c.world==='MAIN'&&c.matches.some(m=>url.startsWith(m.slice(0,-1))));
+  await p.addInitScript({content:main.js.map(s=>fs.readFileSync(path.join(folder,s),'utf8')).join('\n')});
   await p.goto(url);
+  if(market==='1688'){
+   // Real browser XHR, fulfilled entirely by the offline route. The DOM
+   // has neither the line ID nor the tracking number.
+   const api='mtop.1688.trading.dataline.service',id='9577312345678901234';
+   const endpoint='https://h5api.m.1688.com/h5/'+api+'/1.0/';
+   const order={idStr:id,gmtCreate:'2026-09-02 21:45:31',status:'waitbuyerreceive',
+    gmtPayment:1234567890,sumPayment:'900',newStepOrders:[{paidFee:'900',payFee:'900'}],
+    orderExtension:{stepOrderList:[{payStatus:2}]},orderEntries:[{entryId:id,entryStatus:'waitbuyerreceive',
+     productName:'衬衫',quantity:{realAmountStr:'2'},entryExtension:{trackingNo:'YT12345678'}}]};
+   const result=JSON.stringify({success:true,data:{data:[order]}});
+   await p.route(endpoint,r=>r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{api,data:{data:{result}}}}));
+   await p.evaluate(url=>new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST',url);
+    xhr.onload=()=>resolve();
+    xhr.onerror=()=>reject(Error('Offline XHR failed'));
+    xhr.send()
+   }),endpoint)
+  }
   const scripts=manifest.content_scripts.find(c=>c.matches.some(m=>url.startsWith(m.slice(0,-1)))&&c.js.includes('market.js')).js;
   await p.evaluate(()=>{
    window.testBridge={runtime:{
@@ -61,6 +82,7 @@ async function checkShopPanels(browser,folder){
   assert.equal(packet.rows[0].market,market);
   assert.equal(packet.rows[0].cny,market==='1688'?900:1950);
   if(market==='taobao')assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png_200x200.jpg');
+  else assert.equal(packet.rows[0].tracking,'YT12345678');
   assert.deepEqual(errors,[]);
   packets.push(packet);
   await p.close()

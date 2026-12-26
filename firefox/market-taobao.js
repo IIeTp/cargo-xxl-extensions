@@ -211,7 +211,7 @@ const CargoTaobao=(()=>{
    // The optional SKU reference is scoped to this exact item. Read only
    // the identifiers, never invoke an action or save its parameters.
    const ref=cell.events?.subAddBagAgain?.[0]?.fields?.mtopConfig?.data;
-   const sku_id=digits(item.skuId)||(digits(ref?.itemId)===digits(item.itemId)?digits(ref?.skuId):'');
+   const sku_id=digits(item.skuId)||(digits(item.itemId)&&digits(ref?.itemId)===digits(item.itemId)?digits(ref?.skuId):'');
    rows.push({oid,num_iid:digits(item.itemId),sku_id,title:text(item.title),num:text(item.quantity),
     sku_properties_name:text(item.skuText),pic_path:picture(item.pic),
     payment:text(item.priceInfo?.actualTotalFee),refund_status:text(item.refundStatus)})
@@ -357,7 +357,7 @@ const CargoTaobao=(()=>{
   const result=parse(orders.map(order=>{
    const latest=recent?.get(order.tid);
    if(!latest||unpaid.test(order.status)||!order.orders.length)return order;
-   const lines=list(latest.orders,'order');
+   const lines=list(latest.orders,'order'),combine_logistics_details=[];
    if(lines.length!==order.orders.length)return {...order,orders:[]};
    for(const line of lines){
     if(!line)continue;
@@ -370,9 +370,12 @@ const CargoTaobao=(()=>{
     if(item.oid!==line.oid)previous.set(order.tid+'/'+line.oid,item.oid);
     line.pic_path||=item.pic_path;
     line.invoice_no||=item.invoice_no;
-    line.logistics_company||=item.logistics_company
+    line.logistics_company||=item.logistics_company;
+    for(const box of order.combine_logistics_details){
+     if(box.sub_order_id===item.oid)combine_logistics_details.push({...box,sub_order_id:line.oid})
+    }
    }
-   return {...latest,sid:order.sid,logistics_company:order.logistics_company}
+   return {...latest,combine_logistics_details,sid:order.sid,logistics_company:order.logistics_company}
   }));
   for(const row of result.rows){
    const legacy=previous.get(row.orderId+'/'+row.lineId);

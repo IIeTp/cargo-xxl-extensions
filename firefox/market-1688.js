@@ -371,19 +371,37 @@ const Cargo1688=(()=>{
   }
   visit(doc.body||doc.documentElement);
   if(!orders.length&&!issues.size)issues.add('На странице нет видимых заказов 1688. Открой список покупок и дождись загрузки.');
-  const recent=lookup?.(orders.map(orderKey));
+  const recent=lookup?.(orders.map(orderKey)),previous=new Map();
   const resolved=orders.map(order=>{
-   const latest=recent?.get(orderKey(order));
+   const key=orderKey(order),latest=recent?.get(key);
    if(!latest||/待付款|未付款|取消|не оплач|отмен|ожидает оплаты/i.test(order.baseInfo.status))return order;
-   return latest
+   const lines=list(latest.productItems);
+   if(lines.length!==order.productItems.length)return {...order,productItems:[]};
+   const logisticsItems=[...list(latest.logisticsItems)];
+   for(const line of lines){
+    const native=itemKey(line);
+    if(!native)continue;
+    const matches=order.productItems.filter(p=>itemKey(p)===native||itemKey(p).startsWith('item-')&&
+     text(p.name)===text(line.name)&&quantity(p.quantity)===quantity(line.quantity)&&
+     (lines.length===1||numeric(p.skuID)&&numeric(p.skuID)===numeric(line.skuID)));
+    if(matches.length!==1)continue;
+    const item=matches[0],local=itemKey(item);
+    if(local!==native)previous.set(key+'/'+native,local);
+    if(!line.productImgUrl)line.productImgUrl=item.productImgUrl;
+    // Keep visible parcels even when the list response omits tracking.
+    // The usual shipment checks reject conflicting or partial quantities.
+    for(const box of order.logisticsItems){
+     if(box.subItemIds!==local)continue;
+     logisticsItems.push({...box,subItemIds:native,
+      logisticsOrderGoods:box.logisticsOrderGoods?.map(g=>({...g,tradeOrderItemId:native}))})
+    }
+   }
+   return {...latest,logisticsItems}
   });
   const result=convert(resolved,[],issues);
   for(const row of result.rows){
-   const previous=orders.find(o=>orderKey(o)===row.orderId)?.productItems;
-   const matches=previous?.filter(p=>itemKey(p).startsWith('item-')&&
-    text(p.name)===row.original&&quantity(p.quantity)===row.qty&&
-    (previous.length===1||text(p.sku)===row.sku));
-   if(matches?.length===1)row.previousLineId=itemKey(matches[0])
+   const legacy=previous.get(row.orderId+'/'+row.lineId);
+   if(legacy)row.previousLineId=legacy
   }
   return result
  }
