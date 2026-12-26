@@ -33,7 +33,10 @@ jobs:
           node tests/test-extension.mjs
           node tests/test-menu.mjs
           node tests/test-price.cjs
-          node tests/test-parity.cjs
+          status=0
+          node tests/test-popup.cjs || status=1
+          node tests/test-parity.cjs || status=1
+          test "$status" = 0
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "v$(jq -r .version firefox/manifest.json)"
           fi

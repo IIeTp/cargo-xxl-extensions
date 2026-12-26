@@ -296,10 +296,17 @@ async function checkShopTiles(browser,folder){
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(()=>{
+  // An unacknowledged request used to close the popup without opening a tab.
+  window.outcome=[];
+  window.close=()=>window.outcome.push('close');
   const stub={
    storage:{local:{get:async()=>({})}},
    permissions:{contains:async()=>false},
-   tabs:{query:async()=>[{id:20,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm'}]}
+   runtime:{sendMessage:async()=>null},
+   tabs:{
+    query:async()=>[{id:20,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm'}],
+    create:async({url})=>{window.outcome.push(url);return {id:21,url}}
+   }
   };
   window.browser=stub
  });
@@ -313,6 +320,10 @@ async function checkShopTiles(browser,folder){
  });
  assert.equal(sizes.length,3);
  assert.ok(sizes.every(([top,height,fits])=>top===sizes[0][0]&&height===100&&fits));
+ await p.locator('#orders img').click();
+ await p.waitForFunction(()=>window.outcome.includes('close')||!document.querySelector('#error').hidden);
+ assert.deepEqual(await p.evaluate(()=>window.outcome),['https://mobile.yangkeduo.com/orders.html','close'],
+  'Clicking a shop icon must navigate even if the worker returns null');
  assert.deepEqual(errors,[]);
  await p.close()
 }
