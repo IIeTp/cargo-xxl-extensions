@@ -21,6 +21,7 @@ const page={location:new URL(url),document:{getElementById:key=>rendered&&key===
    calls++;
    assert.equal(options.api,api);
    assert.equal(options.v,'1.0');
+   assert.equal(options.dataType,'json');
    assert.deepEqual(structuredClone(options.data),{orderId:id});
    return reply
  }}}},URL,setTimeout,clearTimeout};
@@ -69,3 +70,12 @@ assert.deepEqual(structuredClone(await send()),{error:'empty'});
 reply=packet();
 reply.data.data.package.fields.title='运输中';
 assert.equal((await send()).signed,false);
+for(const [code,reason] of [['FAIL_SYS_REQUEST_TIMEOUT','timeout'],['FAIL_SYS_SERVICE_FAULT','failed'],
+ ['FAIL_SYS_ILLEGAL_ACCESS','denied'],['FAIL_SYS_API_NOT_FOUNDED','api'],['FAIL_SYS_FLOW_CONTROL','limited']]){
+ reply={api,v:'1.0',ret:[code+'::PRIVATE']};
+ assert.deepEqual(structuredClone(await send()),{error:reason})
+}
+reply=packet();reply.api='another';
+assert.deepEqual(structuredClone(await send()),{error:'format'});
+browser.scripting.executeScript=async()=>{throw Error('PRIVATE')};
+assert.deepEqual(structuredClone(await send()),{error:'bridge'});

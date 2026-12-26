@@ -537,6 +537,18 @@ console.log('PASS: offline retry, server changes require confirmation, only the 
 // Simulate the app and authenticated order list, including a manual recheck
 // and switching workspaces while a packet is awaiting confirmation.
 const ownerSpace='a'.repeat(24),otherSpace='b'.repeat(24);
+browser.tabs.query=async()=>[{id:44,url:'http://127.0.0.1:8888/#orders'}];
+const planReason=async()=> (await listen.send({type:'plan'},opened)).unavailable;
+assert.equal(await planReason(),'tab');
+browser.tabs.query=async()=>[{id:44,url:server+'/#orders'}];
+browser.tabs.sendMessage=async()=>{throw Error('No listener')};
+assert.equal(await planReason(),'reload');
+browser.tabs.sendMessage=async()=>null;
+assert.equal(await planReason(),'account');
+visit(list,[first,second]);
+await press('Cargo XXL');
+assert.ok(root.querySelector('.hint').textContent.includes(server));
+assert.ok(!root.querySelector('.items input').checked);
 const plan={space:ownerSpace,known:{
  [first.orderSn]:{day:'2026-03-11',refresh:false},
  [second.orderSn]:{day:'2026-03-11',refresh:true}

@@ -26,6 +26,7 @@ for(const shadow of [false,true]){
  const all=await pages.read('main',read);
  assert.equal(all.cards.length,4);
  assert.equal(all.page.loaded,3);
+ assert.deepEqual(pages.ordered([['1'],['4'],['3']]),[['1'],['3'],['4']]);
  assert.equal(await pages.focus('1',read,()=>true),true);
  assert.equal(current,0);
  assert.equal((await pages.read('second',read)).cards.length,2);
