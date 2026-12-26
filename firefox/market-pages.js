@@ -16,11 +16,11 @@ const CargoPages=(()=>{
   for(const scope of scopes){
    for(const node of scope.querySelectorAll('*')){
     if(node.shadowRoot)scopes.push(node.shadowRoot);
-    if(!node.matches('button,a,[role=button],li,[class*="pagination-next"],[class*="pagination-prev"]'))continue;
+    if(!node.matches('button,a,[role=button],li,[class*="pagination-next"],[class*="pagination-prev"],.trade-button[class*="headerPage"]'))continue;
     if(node.closest('[hidden],[disabled],[aria-disabled=true],[aria-hidden=true],[data-order-id],order-item,.order-card')||
        node.checkVisibility&&!node.checkVisibility({checkVisibilityCSS:true}))continue;
     const cls=String(node.className);
-    const pager=node.closest('[class*="pagination" i],[class*="paginator" i],[class*="pager" i],nav,[role=navigation]')||
+    const pager=node.closest('.trade-bought-list-header-operate [class*="pageOp"],[class*="pagination" i],[class*="paginator" i],[class*="pager" i]')||
      scope.host?.localName.includes('pagination');
     if(!pager||node.closest('[class*="disabled" i]'))continue;
     const labels=[node.getAttribute('aria-label'),node.getAttribute('title'),node.textContent];

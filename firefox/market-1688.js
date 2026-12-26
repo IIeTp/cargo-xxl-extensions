@@ -218,7 +218,7 @@ const Cargo1688=(()=>{
     if(tracking){
      const agrees=!ext.logisticsBillNo||text(ext.logisticsBillNo)===tracking;
      logisticsItems.push({subItemIds:line,logisticsBillNo:tracking,status:text(ext.lgType),
-      logisticsCompanyName:agrees?text(ext.logisticsCompanyName||ext.expressCompanyName||ext.carrierName):''})
+      logisticsCompanyName:agrees?carrierName(ext.logisticsCompanyName||ext.expressCompanyName||ext.carrierName):''})
     }
    }
    orders.push({baseInfo,productItems,logisticsItems})
@@ -305,14 +305,26 @@ const Cargo1688=(()=>{
    unitCents:amount(unit.replace(qtyPattern,'')),status
   }
  }
+ const logisticsBox='.parcel,.logistics-item,.order-logistics-container,.logistics-info,[data-test="物流信息"]';
+ function carrierName(s){
+  const name=text(s);
+  return name.length<=64&&/^[\p{L}][\p{L} ._()（）-]*$/u.test(name)?name:''
+ }
+ function labelledCarrier(card){
+  const match=card.value.match(/(?:物流公司|快递公司|承运商|物流名称|Логистическая компания|Название логистики|Перевозчик)\s*[:：]?\s*(.{1,64}?)(?=\s+(?:中国大陆运单号码|运单号|物流单号|快递单号|单号|电话|Номер|Телефон|Время|Курьер)|$)/iu);
+  return carrierName(field(card,'.carrier,.logistics-company,.company-name')||match?.[1])
+ }
+ function labelledTracks(card){
+  const numbers=all(card,'.tracking-number,.logistics-bill-no,.waybill-no,[data-test="运单号"]').map(c=>c.value.replace(/^.*[：:]\s*/,''));
+  if(!numbers.length)for(const m of card.value.matchAll(/(?:快递单号|中国大陆运单号码|运单号|物流单号|Номер (?:отправления|накладной|транспортной накладной материкового Китая))\s*[:：]?\s*([a-z0-9]{6,48})(?![a-z0-9*_-])/ig))numbers.push(m[1]);
+  return numbers
+ }
  function domBoxes(root,key){
-  const cards=all(root,'.parcel,.logistics-item,.order-logistics-container,.logistics-info,[data-test="物流信息"]');
+  const cards=all(root,logisticsBox);
   const result=[];
   for(const card of cards.length?cards:[root]){
-   const numbers=all(card,'.tracking-number,.logistics-bill-no,.waybill-no,[data-test="运单号"]').map(c=>c.value.replace(/^.*[：:]\s*/,''));
-   if(!numbers.length)for(const m of card.value.matchAll(/(?:快递单号|运单号|物流单号)\s*[:：]?\s*([a-z0-9]+)/ig))numbers.push(m[1]);
-   const logisticsCompanyName=field(card,'.carrier,.logistics-company,.company-name')||
-    card.value.match(/(?:物流公司|快递公司|承运商)\s*[:：]?\s*([^\s,，：:]+)/)?.[1];
+   const numbers=labelledTracks(card);
+   const logisticsCompanyName=labelledCarrier(card);
    const qty=field(card,'.parcel-quantity,.sent-quantity')||card.value.match(/(?:发货数量|包裹数量)\s*[:：]?\s*(\d+)/)?.[1];
    const status=/已签收|已妥投/.test(field(card,'.logistics-status,.parcel-status'))?'SIGN':'';
    for(const logisticsBillNo of numbers){
@@ -364,7 +376,7 @@ const Cargo1688=(()=>{
   return {baseInfo,productItems,logisticsItems}
  }
  function scan(doc,lookup){
-  const issues=new Set(),orders=[];
+  const issues=new Set(),orders=[],carriers=new Map();
   // Avoid copying unrelated page text and the extension's own picker.
   function visit(node){
    if(node.nodeType!==1||hidden(node))return;
@@ -372,6 +384,16 @@ const Cargo1688=(()=>{
     const order=domOrder(rendered(node),issues);
     if(order)orders.push(order);
     return
+   }
+   // A portal may render the carrier outside the order, in an open popup.
+   // Do not copy the contact block or match a popup by its position.
+   if(node.matches(logisticsBox+',[role="tooltip"],[role="dialog"],.next-balloon,.ant-popover-inner')){
+    const box=rendered(node),numbers=labelledTracks(box),name=labelledCarrier(box);
+    if(numbers.length===1&&name){
+     const key=numbers[0].toUpperCase();
+     carriers.set(key,carriers.has(key)&&carriers.get(key)!==name?'':name)
+    }
+    if(numbers.length)return
    }
    for(const child of contents(node))visit(child)
   }
@@ -406,10 +428,13 @@ const Cargo1688=(()=>{
   });
   const result=convert(resolved,[],issues);
   for(const row of result.rows){
+   for(const parcel of row.parcels||[row]){
+    if(parcel.tracking&&!parcel.carrier)parcel.carrier=carriers.get(parcel.tracking)||''
+   }
    const legacy=previous.get(row.orderId+'/'+row.lineId);
    if(legacy)row.previousLineId=legacy
   }
   return result
  }
- return {scan,fromJSON,buyerOrders,orderKey}
+ return {scan,fromJSON,buyerOrders,orderKey,carrierName}
 })();

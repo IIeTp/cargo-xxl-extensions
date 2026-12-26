@@ -111,6 +111,51 @@ async function checkShopPanels(browser,folder){
    assert.ok(!JSON.stringify(packet).includes('PRIVATE'))
   }
   else assert.equal(packet.rows[0].tracking,'YT12345678');
+  await button('Очистить и начать заново').click();
+  if(market==='taobao'){
+   await p.evaluate(()=>{
+    const root=document.querySelector('.js-order-container');
+    const original=root.outerHTML;
+    const wrapper=document.createElement('main');root.replaceWith(wrapper);
+    wrapper.innerHTML=original;
+    const bar=document.createElement('div');bar.className='trade-bought-list-header-operate';
+    bar.innerHTML='<div class="pageOp--demo"><div class="trade-button headerPage--demo">上一页</div><div class="trade-button headerPage--demo">下一页</div></div>';
+    wrapper.after(bar);
+    const [prev,next]=bar.querySelectorAll('.trade-button');
+    prev.onclick=()=>{wrapper.innerHTML=original;next.classList.remove('trade-button-disabled')};
+    next.onclick=()=>{
+     const second=original.replaceAll('12345678998765432109','12345678998765432108');
+     wrapper.innerHTML=second+original.replaceAll('12345678998765432109','12345678998765432107').replace('×1','×2');
+     next.classList.add('trade-button-disabled')
+    };
+    window.lookups=0;
+    const request=window.lib.mtop.request;
+    window.lib.mtop.request=async opts=>{
+     const result=await request(opts);
+     if(opts.data.orderId.endsWith('08'))return {api:opts.api,v:opts.v,ret:['FAIL_BIZ_ORDER_NOT_EXIST::PRIVATE']};
+     return result
+    }
+   });
+   await button('Загрузить следующие страницы').click();
+   await section.getByText('Найдено · 3',{exact:true}).waitFor();
+   await button('Выбрать все').click();
+   await button('Получить треки').click();
+   await button('Привязать трек').waitFor();
+   assert.ok(!await button('Привязать трек').isEnabled());
+   await button('Пропустить').click();
+   await section.getByText('SF12008999',{exact:true}).waitFor();
+   assert.equal(await p.evaluate(()=>window.lookups),3);
+   assert.equal(await section.locator('.items label').count(),3)
+  }else{
+   await button('Считать перевозчиков').click();
+   await p.evaluate(()=>document.body.insertAdjacentHTML('beforeend',
+    '<div role="tooltip">Логистическая компания: 圆通速递 Номер накладной: YT12345678</div>'));
+   await section.getByText('圆通速递',{exact:true}).waitFor();
+   await p.evaluate(()=>document.querySelector('[role=tooltip]').remove());
+   await button('Выбрать все').click();
+   await button('Собрать выбранные').click();
+   await button('Скачать JSON').waitFor()
+  }
   assert.deepEqual(errors,[]);
   packets.push(packet);
   await p.close()

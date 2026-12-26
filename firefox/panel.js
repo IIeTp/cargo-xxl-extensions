@@ -137,7 +137,7 @@
   }
   let source;
   if(plan?.space!==next?.space||plan?.origin!==next?.origin){
-   resetChoices();if(market)CargoPages.reset()
+   resetChoices();if(market){CargoPages.reset();market.clear()}
   }
   if(market&&next?.alias)shopAccount=next.alias;
   if(draft){
@@ -466,7 +466,7 @@
    account.title='Постоянная метка для этого аккаунта. Для второго аккаунта укажи другую.';
    const apply=button('Применить',async()=>{
     if(!market.validAccount(account.value.trim())){showError('Метка аккаунта — до 24 латинских букв, цифр, дефисов или подчёркиваний.');return}
-    shopAccount=account.value.trim();CargoPages.reset();resetChoices();await refresh()
+    shopAccount=account.value.trim();CargoPages.reset();market.clear();resetChoices();await refresh()
    });
    account.oninput=()=>{apply.disabled=account.value.trim()===shopAccount;results.inert=!apply.disabled};
    account.readOnly=!!requested;apply.hidden=!!requested;
@@ -476,10 +476,13 @@
    dates.append(tools,accountLine);
    if(!importFile){
     const {index,pages,total,ids,loaded,count}=source.page;
-    const info=loaded?'Загружено страниц · '+loaded:index?'Страница '+index+' из '+pages:'Открытая страница';
+    const info=loaded?'Загружено страниц · '+loaded:index&&pages?'Страница '+index+' из '+pages:'Открытая страница';
     const number=count||ids?.length||0;
     dates.append(node('small',info+' · Заказов '+number+(total?' из '+total:'')));
-    if(!total||number<total)dates.append(button('Загрузить следующие страницы',collectPages,'more','down'))
+    if((!total||number<total)&&(!index||index<pages))dates.append(button('Загрузить следующие страницы',collectPages,'more','down'));
+    if(market.source==='1688'&&ready.some(c=>c.ready.tracking&&!c.ready.carrier)){
+     dates.append(button('Считать перевозчиков',watchCarriers,'plain','truck'))
+    }
    }else dates.append(node('small','Источник — файл JSON. Для возврата к странице нажми «Обновить список».'));
    if(source.issues.length){
     const warnings=node('details');
@@ -558,7 +561,10 @@
    stage.prepend(icon(({signed:'done',waiting:'clock',completed:'parcel',refunded:'back'})[ready.stage]||'truck'));
    const tracks=ready.parcels?.map(p=>p.tracking+' × '+p.qty).join(' · ')||ready.tracking;
    track.append(stage,node('span',tracks||'Без трека',tracks?'':'no-track'));
-   if(tracks)track.title=[ready.carrier,tracks].filter(Boolean).join(' · ');
+   if(tracks){
+    track.title=[ready.carrier,tracks].filter(Boolean).join(' · ');
+    if(market&&ready.carrier)body.append(node('small',ready.carrier))
+   }
    body.append(variant,meta,track)
    if(!requested&&plan?.known&&!relevant(ready))
     body.append(node('small','Уже в Cargo XXL. Для повторной передачи отметь вручную.'));
@@ -571,6 +577,27 @@
  }
  function trackSummary(count,tracks,returns){
   return 'С треком '+tracks+' · Без трека '+(count-tracks-returns)+(returns?' · Возвраты '+returns:'')
+ }
+ async function watchCarriers(){
+  const token=++loadToken;
+  heading('Перевозчики 1688');
+  const status=node('p','Читаю сведения о доставке…');
+  status.setAttribute('role','status');
+  async function finish(){
+   if(token!==loadToken)return;
+   const end=++loadToken,snapshot=await readList();
+   if(end===loadToken)choose('',snapshot)
+  }
+  panel.append(status,node('small','Открой сведения о доставке в текущем списке 1688. Перевозчик привяжется только при совпадении полного трека.'),button('Готово',finish,'primary'));
+  while(token===loadToken){
+   const {cards}=await readCurrent();
+   if(token!==loadToken)return;
+   const tracked=cards.filter(c=>c.ready.tracking);
+   const count=tracked.filter(c=>c.ready.carrier).length;
+   status.textContent='Перевозчик указан · '+count+' из '+tracked.length;
+   if(tracked.length&&count===tracked.length)return finish();
+   await sleep(900)
+  }
  }
  async function lookupTracks(options){
   const token=++loadToken,groups=new Map();
@@ -765,7 +792,7 @@
   const reset=button('Очистить и начать заново',async()=>{
    await tell('clear');
    if(token!==loadToken)return;
-   resetChoices();if(market)CargoPages.reset();importFile=null;range.from=range.to='';await refresh()
+   resetChoices();if(market){CargoPages.reset();market.clear()}importFile=null;range.from=range.to='';await refresh()
   },'plain');
   actions.append(destination,transfer,secondary,reset);
   panel.append(actions,notice)
@@ -786,7 +813,7 @@
  }
  ext.runtime.onMessage.addListener((m,sender,reply)=>{
   if(m.type==='open'){open();reply?.(true)}
-  if(m.type==='committed'){resetChoices();if(market)CargoPages.reset();plan=requested=null;seenCards.clear();compact()}
+  if(m.type==='committed'){resetChoices();if(market){CargoPages.reset();market.clear()}plan=requested=null;seenCards.clear();compact()}
  });
  window.addEventListener('pagehide',()=>{if(search)compact();else ++loadToken});
  compact();

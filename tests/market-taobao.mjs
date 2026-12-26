@@ -166,6 +166,11 @@ function buyerPage(shop=webShop,items=[webItem],total='￥36.05',post='￥3.00',
  return read({api:'mtop.taobao.order.queryboughtlistv2',data:{data}})
 }
 const webRow=buyerPage().rows[0];
+// Older orders may show a unit price. Accept only if the total proves it.
+assert.equal(buyerPage(webShop,[webItem],'￥69.10','￥3.00').rows[0].cny,6910);
+assert.equal(buyerPage(webShop,[webItem],'￥66.10','￥0.00').rows[0].cny,6610);
+skipped(buyerPage(webShop,[webItem],'￥69.11','￥3.00'));
+skipped(buyerPage({...webShop,tradeTitle:'交易关闭'},[webItem],'￥69.10','￥3.00'));
 assert.equal(webRow?.path,expected);
 assert.equal(webRow.cny,3605);
 assert.equal(webRow.lineId,shirt.oid);

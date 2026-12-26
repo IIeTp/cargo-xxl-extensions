@@ -76,7 +76,7 @@ const CargoMarket=(()=>{
  }
  // Only retain successful matches in the source tab. The ID includes the
  // marketplace, account label, parent order and line. Never enrich a file.
- const deliveries=new Map();
+ const deliveries=new Map(),carriers=new Map();
  function remember(row,parcel){
   if(!tb||parcel?.orderId!==row.orderId||!track(parcel.tracking)||!field(parcel.carrier,96))return false;
   deliveries.set(row.id,{tracking:parcel.tracking,carrier:parcel.carrier,signed:parcel.signed===true});
@@ -113,6 +113,16 @@ const CargoMarket=(()=>{
   const cards=[];
   for(const row of items.values()){
    row.id=await identify(account,row.orderId,row.lineId);
+   if(!tb&&!file){
+    // Keep an exact match when the visible logistics popup closes.
+    for(const box of row.parcels||[row]){
+     if(!box.tracking)continue;
+     const key=row.id+'/'+box.tracking;
+     if(box.carrier)carriers.set(key,box.carrier);
+     else box.carrier=carriers.get(key)||''
+    }
+    if(row.parcels)row.carrier=row.parcels[0].carrier
+   }
    const confirm=!!result.review?.has(row.orderId);
    const eligible=tb&&!file&&(result.trackable?.has(row.orderId)||confirm)&&!row.tracking&&!row.parcels&&
     ['completed','transit','signed'].includes(row.stage);
@@ -120,5 +130,6 @@ const CargoMarket=(()=>{
   }
   return {cards,page,issues}
  }
- return {name,source,parse,snapshot,validAccount,identify,remember,withDelivery}
+ function clear(){deliveries.clear();carriers.clear()}
+ return {name,source,parse,snapshot,validAccount,identify,remember,withDelivery,clear}
 })();

@@ -8,6 +8,25 @@
  const endpoint=tb?'https://h5api.m.taobao.com/h5/mtop.taobao.order.queryboughtlistv2/1.0/':
   'https://h5api.m.1688.com/h5/mtop.1688.trading.dataline.service/1.0/';
  const current=new Map();
+ function applyCarriers(value){
+  if(tb||!current.size||value?.api!=='mtop.1688.trading.dataline.service')return;
+  let packet=value.data?.data?.result;
+  if(typeof packet==='string')packet=JSON.parse(packet);
+  if(!packet||packet.success===false)return;
+  const data=packet.data??packet;
+  const boxes=Array.isArray(data)?data:data.logisticsItems||data.logisticsInfos;
+  if(!Array.isArray(boxes))return;
+  for(const box of boxes){
+   if(typeof box?.orderId!=='string'||typeof box.logisticsBillNo!=='string')continue;
+   const order=current.get(box.orderId);
+   if(!order)continue;
+   const name=adapter.carrierName(box.logisticsCompanyName);
+   if(!name)continue;
+   for(const part of order.logisticsItems){
+    if(!part.logisticsCompanyName&&part.logisticsBillNo===box.logisticsBillNo)part.logisticsCompanyName=name
+   }
+  }
+ }
  let sequence=0,applied=0,meta={};
  function isList(input){
   try{
@@ -24,7 +43,7 @@
    }
    // 1688 uses the same service for unrelated requests, including badges.
    const orders=adapter.buyerOrders(data);
-   if(!orders||!orders.length&&!Number.isSafeInteger(orders.total))return;
+   if(!orders||!orders.length&&!Number.isSafeInteger(orders.total)){applyCarriers(data);return}
    applied=version;
    current.clear();
    meta={index:Number(orders.index),pages:Number(orders.pages),total:Number(orders.total),size:orders.length};

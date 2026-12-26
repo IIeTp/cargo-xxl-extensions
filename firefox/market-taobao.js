@@ -243,7 +243,8 @@ const CargoTaobao=(()=>{
     const item=lines[0],amount=cents(item.payment);
     item.sku_id||=repeatSku(cells['operations_'+tid]?.events?.buyAgainTao,item);
     // Match the actual debit, including domestic shipping exactly once.
-    if(amount&&post&&amount+post===total)item.payment=payment;
+    if(amount&&post!==null&&total&&
+       (amount+post===total||qty(item.num)>1&&amount*qty(item.num)+post===total))item.payment=payment;
     if(item.refund_status==='退款成功'){
      const refund=text(cells['orderStatus_'+tid]?.fields?.subTitle).match(/[¥￥]\s*([\d.,]+)$/)?.[1];
      if(refund&&cents(refund)===total){item.refund_status='SUCCESS';item.refund_fee=refund}
