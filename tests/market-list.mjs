@@ -18,7 +18,7 @@ const shop=(oid,status)=>({idStr:oid,status,gmtCreate:time,orderEntries:[{entryI
 for(const taobao of [false,true]){
  const location=new URL(taobao?'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm':
   'https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html');
- const html=taobao?`<div class="js-order-container">订单号: ${id} 2026-03-09 交易成功
+ const html=taobao?`<div class="js-order-container" id="shopOrderContainer_${id}">订单号: ${id} 2026-03-09 交易成功
    <div class="order-item"><span class="item-title">商品</span> ×1</div>实付￥8.20</div>`:
   `<order-item data-order-id="${id}"><time>${time}</time><b class="order-status">Заказ выполнен</b>
     <div class="order-item-entry" data-entry-id="${id}"><span class="product-name">商品</span>
@@ -69,7 +69,16 @@ for(const taobao of [false,true]){
   assert.equal(r.lineId,id);
   const updated=await adapter.snapshot('main',null,{[before.id]:{refresh:false}});
   assert.equal(updated.cards[0].ready.id,before.id);
-  assert.equal(updated.cards[0].ready.path,r.path)
+  assert.equal(updated.cards[0].ready.path,r.path);
+  assert.equal(result.cards[0].canTrack,true);
+  assert.ok(!adapter.remember(r,{orderId:extra,tracking:'SF12345678',carrier:'快递'}));
+  assert.ok(adapter.remember(r,{orderId:id,tracking:'SF12345678',carrier:'快递'}));
+  assert.equal((await read()).cards[0].ready.tracking,'SF12345678');
+  assert.equal((await read()).cards[0].canTrack,false);
+  assert.equal((await adapter.snapshot('another')).cards[0].ready.tracking,'');
+  const file=await adapter.snapshot('main',payload(true));
+  assert.equal(file.cards[0].ready.tracking,'');
+  assert.equal(file.cards[0].canTrack,false)
  }
  else assert.equal(r.tracking,'YT12345678');
  assert.ok(!JSON.stringify(result).includes('PRIVATE'));

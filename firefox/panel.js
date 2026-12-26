@@ -396,7 +396,7 @@
   const ready=source.cards.filter(c=>c.ready&&(!requested||requested.has(c.ready.id)));
   const {orders,loose}=market?{orders:[],loose:[]}:CargoPdd.issues(source,requested);
   let report=false;
-  if(requested&&ready.length!==requested.size)note='Найдено '+ready.length+' из '+requested.size+'. Остальные заказы не подтверждены списком.';
+  if(requested&&ready.length!==requested.size)note=[note,'Найдено '+ready.length+' из '+requested.size+'. Остальные заказы не подтверждены списком.'].filter(Boolean).join(' ');
   heading(requested?'Обновление заказов':'Заказы '+shopName,true);
   panel.className='picker';
   const dates=node('div','','dates'),title=node('div','','line'),inputs=node('div','','bounds');
@@ -531,7 +531,7 @@
    stage.prepend(icon(({signed:'done',waiting:'clock',completed:'parcel',refunded:'back'})[ready.stage]||'truck'));
    const tracks=ready.parcels?.map(p=>p.tracking+' × '+p.qty).join(' · ')||ready.tracking;
    track.append(stage,node('span',tracks||'Без трека',tracks?'':'no-track'));
-   if(tracks)track.title=tracks;
+   if(tracks)track.title=[ready.carrier,tracks].filter(Boolean).join(' · ');
    body.append(variant,meta,track)
    if(!requested&&plan?.known&&!relevant(ready))
     body.append(node('small','Уже в Cargo XXL. Для повторной передачи отметь вручную.'));

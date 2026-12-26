@@ -8,6 +8,17 @@ const source=fs.readFileSync(new URL('../firefox/market-taobao.js',import.meta.u
 const adapter=vm.runInNewContext(source+'\nCargoTaobao',{URL});
 const read=value=>structuredClone(adapter.fromJSON(value));
 const scan=html=>structuredClone(adapter.scan(parseHTML('<html><body>'+html+'</body></html>').document));
+{
+ const id='9100000000000000001';
+ const line=qty=>'<div class="order-item" data-qty="'+qty+'" data-payment="4.00"><span class="item-title">商品</span></div>';
+ const multi=items=>scan('<div class="js-order-container" id="shopOrderContainer_'+id+'">订单号: '+id+
+  ' 2026-03-09 交易成功'+items+'</div>');
+ const split=multi(line(1)+line(1)),pair=multi(line(2));
+ assert.equal(split.rows.length,2);
+ assert.equal(pair.rows.length,1);
+ assert.equal(split.trackable.size,0);
+ assert.equal(pair.trackable.size,0)
+}
 function skipped(result){
  assert.deepEqual(result.rows,[]);
  assert.ok(result.issues.length&&result.issues.every(msg=>typeof msg==='string'&&/[а-я]/.test(msg)))
