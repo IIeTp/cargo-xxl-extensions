@@ -139,15 +139,16 @@
    showError('Открой исходный аккаунт Cargo XXL в этом браузере и нажми «Обновить».');return
   }
   let source;
-  if(plan?.space!==next?.space||plan?.origin!==next?.origin){
+  // Only saved drafts and targeted refreshes can carry a legacy account label.
+  const alias=draft?.rows[0].account||next?.alias||'main';
+  if(plan?.space!==next?.space||plan?.origin!==next?.origin||shopAccount!==alias){
    resetChoices();if(market){CargoPages.reset();market.clear()}
   }
-  if(market&&next?.alias)shopAccount=next.alias;
+  shopAccount=alias;
   if(draft){
    // Reopening the browser tab can leave a draft whose source rows have
    // not loaded yet. Keep the download and transfer available in that case.
    const available=new Set();
-   if(market)shopAccount=draft.rows[0].account;
    source=await readList(next?.known);
    if(token!==loadToken)return;
    for(const {ready} of source.cards)if(ready)available.add(ready.id);
@@ -482,19 +483,8 @@
      importFile=value;CargoPages.reset();resetChoices();choose('',snapshot)
     }catch{if(token===loadToken)showError('Не удалось прочитать файл заказов '+shopName+'. Проверь формат JSON.')}
    };
-   const label=node('label','Аккаунт '+shopName,'line'),account=$('input');
-   account.type='text';account.autocomplete='off';account.maxLength=24;account.value=shopAccount;
-   account.title='Постоянная метка для этого аккаунта. Для второго аккаунта укажи другую.';
-   const apply=button('Применить',async()=>{
-    if(!market.validAccount(account.value.trim())){showError('Метка аккаунта — до 24 латинских букв, цифр, дефисов или подчёркиваний.');return}
-    shopAccount=account.value.trim();CargoPages.reset();market.clear();resetChoices();await refresh()
-   });
-   account.oninput=()=>{apply.disabled=account.value.trim()===shopAccount;results.inert=!apply.disabled};
-   account.readOnly=!!requested;apply.hidden=!!requested;
-   apply.disabled=true;label.append(account);
-   const accountLine=node('div','','line');accountLine.append(label,apply);
    tools.append(find,fileBtn,chooser);
-   dates.append(tools,accountLine);
+   dates.append(tools);
    if(!importFile){
     const {index,pages,total,ids,loaded,count}=source.page;
     const info=loaded?'Загружено страниц · '+loaded:index&&pages?'Страница '+index+' из '+pages:'Открытая страница';
@@ -799,7 +789,7 @@
   if(pending!==loadToken)return;
   const token=++loadToken,rows=job.rows;
   heading('Проверка перед передачей · '+rows.length);
-  if(market)panel.append(node('strong',shopName+' · '+rows[0].account));
+  if(market)panel.append(node('strong',shopName));
   const purchases=rows.filter(r=>r.stage!=='refunded'),returns=rows.length-purchases.length;
   const sum=purchases.reduce((s,r)=>s+r.cny,0),tracks=purchases.filter(r=>r.tracking).length;
   const ok=node('div','','ok'),info=node('div'),actions=node('div','','actions');

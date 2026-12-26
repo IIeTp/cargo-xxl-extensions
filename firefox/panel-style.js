@@ -259,17 +259,11 @@ progress::-webkit-progress-value{background:var(--accent)}
 }
 
 .shop-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.shop-tools+.line label{flex:1;min-width:0;font-size:14px}
-.shop-tools+.line button{padding-inline:10px}
 @media(max-width:445px){
  section,.items,.dates details{scrollbar-width:none}
  section::-webkit-scrollbar,.items::-webkit-scrollbar,.dates details::-webkit-scrollbar{display:none}
  .shop-tools button{font-size:13px;padding:7px 4px;gap:4px}
- .shop-tools+.line label{font-size:13px;display:grid;grid-template-columns:1fr;gap:3px}
- .shop-tools+.line{align-items:flex-end}
- .shop-tools+.line input{min-height:40px}
 }
-.shop-tools+.line input{font:inherit;min-width:0;width:100%;flex:1;border:1px solid var(--border);border-radius:10px;padding:8px}
 .dates details{font-size:14px;color:var(--accent)}
 .dates details[open]{max-height:120px;overflow:auto}
 .dates details small{margin-top:5px}

@@ -111,6 +111,8 @@ async function checkShopPanels(browser,folder){
   const section=p.locator('section'),button=name=>section.getByRole('button',{name,exact:true});
   await button('Cargo XXL').click();
   await section.locator('.items label').waitFor();
+  assert.equal(await section.getByText(/^Аккаунт (1688|Taobao)/).count(),0);
+  assert.equal(await button('Применить').count(),0);
   for(const [width,height] of widths){
    await p.setViewportSize({width,height});
    const extra=await section.evaluate(s=>s.scrollWidth-s.clientWidth);

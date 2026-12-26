@@ -131,5 +131,5 @@ const CargoMarket=(()=>{
   return {cards,page,issues}
  }
  function clear(){deliveries.clear();carriers.clear()}
- return {name,source,parse,snapshot,validAccount,identify,remember,withDelivery,clear}
+ return {name,source,parse,snapshot,identify,remember,withDelivery,clear}
 })();
