@@ -57,3 +57,15 @@ const before=calls;
 assert.ok((await send()).error);
 assert.equal(calls,before);
 console.log('PASS: user-selected Taobao logistics, order matching, ambiguous parcels, no contact details');
+
+rendered=true;
+for(const [code,reason] of [['FAIL_BIZ_ORDER_NOT_EXIST','empty'],['FAIL_SYS_SESSION_EXPIRED','login'],['FAIL_SYS_USER_VALIDATE','limited']]){
+ reply={api,v:'1.0',ret:[code+'::PRIVATE']};
+ assert.deepEqual(structuredClone(await send()),{error:reason})
+}
+reply=packet();
+reply.data.data.popupBodyCompony.fields.mailNo=undefined;
+assert.deepEqual(structuredClone(await send()),{error:'empty'});
+reply=packet();
+reply.data.data.package.fields.title='运输中';
+assert.equal((await send()).signed,false);

@@ -104,7 +104,7 @@ async function checkShopPanels(browser,folder){
   assert.equal(packet.rows[0].market,market);
   assert.equal(packet.rows[0].cny,market==='1688'?900:1950);
   if(market==='taobao'){
-   assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png_200x200.jpg');
+   assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png');
    assert.equal(packet.rows[0].tracking,'SF12008999');
    assert.equal(packet.rows[0].carrier,'快递');
    assert.equal(packet.rows[0].stage,'signed');

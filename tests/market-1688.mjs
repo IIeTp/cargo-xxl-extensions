@@ -145,3 +145,9 @@ for(const patch of [{status:'waitbuyerpay'},{status:'cancel'},{gmtPayment:null},
 }
 const unmatched=scan(ru.replace('Заказ выполнен','Новый статус'));
 assert.ok(unmatched.issues[0].includes('Новый статус'));
+
+const webShip=(ext)=>fromJSON(webResponse([{...webOrder,orderEntries:[{...webLine,
+ entryExtension:{...webLine.entryExtension,...ext}}]}])).rows[0];
+assert.equal(webShip({logisticsCompanyName:'中通快递'}).carrier,'中通快递');
+assert.equal(webShip({logisticsCompanyName:'name',logisticsBillNo:'DIFFERENT'}).carrier,'');
+assert.equal(webShip({trackingNo:'123456789012345'}).carrier,'');
