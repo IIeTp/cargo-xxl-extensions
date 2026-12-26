@@ -26,13 +26,15 @@ for(const taobao of [false,true]){
  const {document,window}=parseHTML('<html><body>'+html+'</body></html>');
  const api=taobao?'mtop.taobao.order.queryboughtlistv2':'mtop.1688.trading.dataline.service';
  const endpoint='https://h5api.m.'+(taobao?'taobao':'1688')+'.com/h5/'+api+'/1.0/';
+ let missingTrack=false;
  const payload=paid=>({api,data:{data:taobao?{
   ['shopInfo_'+id]:{fields:{createTime:time,orderId:id,tradeTitle:paid?'交易成功':'待付款',sellerName:'PRIVATE'}},
   ['orderItemInfo_'+id+'_'+id]:{events:{subAddBagAgain:[{fields:{mtopConfig:{data:{itemId:'1234',skuId:'3456'}}}}]},
    fields:{orderId:id,item:{itemId:'1234',title:'商品',quantity:'1',skuText:'XL',
     priceInfo:{actualTotalFee:'￥8.20'},pic:'//img.alicdn.com/a/photo_!!8.jpg'}}},
   ['orderPayment_'+id]:{fields:{actualFee:{value:'￥8.20'},pcPostFee:{value:'￥0.00'}}}
- }:{result:JSON.stringify({success:true,data:{data:[shop(id,paid?'success':'waitbuyerpay'),shop(extra,'success')]}})}}});
+ }:{result:JSON.stringify({success:true,data:{data:[shop(id,paid?'success':'waitbuyerpay'),shop(extra,'success')]}},
+  (key,value)=>key==='trackingNo'&&missingTrack?undefined:value)}}});
  class Xhr extends window.EventTarget{
   open(method,url){this.responseURL=url}
   send(){this.responseType='json';this.response=payload(true);this.status=200;this.dispatchEvent(new window.Event('load'))}
@@ -76,8 +78,15 @@ for(const taobao of [false,true]){
  const xhr=new host.XMLHttpRequest();
  xhr.open('POST',endpoint);xhr.send();
  assert.equal((await read()).cards[0].ready.path,r.path);
+ missingTrack=true;
+ document.querySelector(taobao?'.order-item':'.order-item-entry').insertAdjacentHTML('beforeend',
+  '<div class="parcel" data-qty="1">运单号：SF11122233 发货数量：1</div>');
+ await load(endpoint,true);
+ const combined=(await read()).cards[0].ready;
+ assert.equal(combined.tracking,'SF11122233');
+ assert.equal(combined.path,r.path);
  document.body.replaceChildren();
  assert.equal((await read()).cards.length,0);
- assert.equal(requests,3)
+ assert.equal(requests,4)
 }
 console.log('PASS: buyer list responses, visibility, payment refresh, no extra requests');
