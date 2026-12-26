@@ -74,6 +74,11 @@ const CargoShops={
  taobao:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
  '1688':'https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html'
 };
+const openKey=id=>'open-'+id;
+async function rememberOpen(id){
+ // Panel expansion is optional. A full session store cannot undo navigation.
+ try{await ext.storage.session.set({[openKey(id)]:Date.now()})}catch{}
+}
 function cargoShop(page){
  for(const [key,base] of Object.entries(CargoShops)){
   const url=new URL(base);
