@@ -142,7 +142,7 @@ async function checkShopPanels(browser,folder){
     const request=window.lib.mtop.request;
     window.lib.mtop.request=async opts=>{
      const result=await request(opts);
-     if(opts.data.orderId.endsWith('08'))return {api:opts.api,v:opts.v,ret:['FAIL_BIZ_ORDER_NOT_EXIST::PRIVATE']};
+     if(opts.data.orderId.endsWith('08'))return {api:opts.api,v:opts.v,ret:['NoSuchOrder::PRIVATE']};
      return result
     }
    });
@@ -160,7 +160,7 @@ async function checkShopPanels(browser,folder){
    await button('Собрать выбранные').click();
    await button('Передать в Cargo XXL').waitFor();
    await section.getByText('С треком 1 · Без трека 1',{exact:true}).waitFor();
-   assert.match(await section.locator('details').textContent(),/12345678998765432108.*Taobao не указал трек/);
+   assert.match(await section.locator('details').textContent(),/12345678998765432108.*NoSuchOrder/);
    assert.equal(await p.evaluate(()=>window.lookups),2);
    const [filtered]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
    const rows=JSON.parse(fs.readFileSync(await filtered.path())).rows;

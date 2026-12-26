@@ -634,13 +634,8 @@
    groups.get(id).push(entry)
   }
   const work=CargoPages.ordered([...groups]);
-  // Start with a selected order offering the official delivery viewer. Keep
-  // using the same viewer for the queue, even when the list changes pages.
-  const first=work.findIndex(([,entries])=>entries.some(c=>c.viewer));
-  if(first>0)work.unshift(...work.splice(first,1));
-  const anchor=first<0?undefined:work[0][0];
   const errors={missing:'Заказ исчез со страницы.',client:'Клиент Taobao ещё не загрузился. Обнови вкладку.',
-   viewer:'Не удалось открыть вкладку логистики Taobao. Проверь доступ к market.m.taobao.com и открой «查看物流».',
+   noHistory:'В логистике Taobao нет данных по заказу (NoSuchOrder).',
    login:'Проверь вход в Taobao.',limited:'Taobao ограничил запросы. Проверь уведомления магазина.',
    bridge:'Не удалось запустить проверку в этой вкладке. Обнови расширение и страницу.',
    denied:'Taobao отклонил доступ к логистике.',api:'Метод логистики Taobao недоступен.',
@@ -650,7 +645,7 @@
    format:'Неожиданный формат ответа логистики Taobao.',business:'Taobao не выдал доставку по этому заказу.',
    timeout:'Taobao не ответил вовремя.',mismatch:'Номер заказа или трек не совпадает.',
    empty:'Taobao не указал трек.',ambiguous:'Проверь состав посылок.',failed:'Taobao не подтвердил данные доставки.'};
-  heading(anchor?'Доставка Taobao · вкладка логистики':'Доставка Taobao');
+  heading('Доставка Taobao');
   const status=node('p'),progress=$('progress');
   status.setAttribute('role','status');progress.max=work.length;
   progress.setAttribute('aria-label','Получение треков');
@@ -676,7 +671,7 @@
     if(token===loadToken)choose(visible?errors.missing:'Не удалось вернуться к нужной странице заказов.',snapshot);
     return
    }
-   const result=await tell('taobao-track',{orderId,anchor}).catch(()=>null);
+   const result=await tell('taobao-track',{orderId}).catch(()=>null);
    if(token!==loadToken)return;
    progress.value=++checked;
    if(result?.tracking&&entries.some(c=>c.confirm)){
@@ -692,7 +687,7 @@
    else{
     const reason=result?.error||(result?.tracking?'mismatch':'bridge');
     failures.push('№ '+orderId+' · '+(errors[reason]||errors.failed));
-    if(['login','limited','client','missing','mismatch','denied','api','bridge','format','sdk','clientId','params','viewer'].includes(reason))break;
+    if(['login','limited','client','missing','mismatch','denied','api','bridge','format','sdk','clientId','params'].includes(reason))break;
     consecutive=['failed','timeout','network','business','service'].includes(reason)?consecutive+1:0;
     if(consecutive>=3)break
    }
@@ -701,7 +696,7 @@
   if(token!==loadToken)return;
   stop.disabled=true;
   for(const [id] of work.slice(checked))failures.push('№ '+id+' · Не проверен после остановки очереди.');
-  return {viewer:!!anchor,checked,total:work.length,failures}
+  return {checked,total:work.length,failures}
  }
  function confirmParcel(entries,parcel){
   return new Promise(resolve=>{
@@ -803,9 +798,9 @@
   ok.append(icon('parcel'),info);panel.append(ok);
   if(returns)panel.append(node('p','Возвраты попадут в историю. В сумму покупок они не входят.'));
   if(job.delivery){
-   const {checked,total,viewer,failures}=job.delivery;
+   const {checked,total,failures}=job.delivery;
    const report=node('div','','dates'),details=node('details');
-   details.append(node('summary',(viewer?'Вкладка логистики':'Список Taobao')+' · Проверено заказов '+checked+' из '+total));
+   details.append(node('summary','Доставка Taobao · Проверено заказов '+checked+' из '+total));
    if(failures.length)report.append(node('p',failures[0],'notice'));
    for(const issue of failures)details.append(node('small',issue));
    const found=new Set(purchases.filter(r=>r.tracking).map(r=>'№ '+r.orderId+' · '+[r.carrier,r.tracking].filter(Boolean).join(' · ')));

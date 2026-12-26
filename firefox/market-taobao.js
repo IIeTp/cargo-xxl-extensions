@@ -210,13 +210,6 @@ const CargoTaobao=(()=>{
   const sku=digits(u.searchParams.get('skuId'));
   return sku==='0'?'':sku
  }
- // Keep just the availability of the desktop action, never a site-provided URL.
- function hasViewer(actions,tid){
-  if(!Array.isArray(actions)||actions.length!==1)return false;
-  const u=url(actions[0]?.fields?.url);
-  return u?.origin==='https://market.m.taobao.com'&&u.pathname==='/app/dinamic/pc-trade-logistics/home.html'&&
-   u.searchParams.getAll('orderId').length===1&&u.searchParams.get('orderId')===tid&&u.searchParams.get('entrance')==='pc'
- }
  // Join the desktop list components by string ID, never by title.
  function buyerOrders(value){
   if(value?.api!=='mtop.taobao.order.queryboughtlistv2')return null;
@@ -250,7 +243,6 @@ const CargoTaobao=(()=>{
    const payment=text(pay?.actualFee?.value),post_fee=text(pay?.pcPostFee?.value);
    const total=cents(payment),post=cents(post_fee),status=text(shop?.tradeTitle);
    const order={tid,created:digits(shop?.orderId)===tid?text(shop?.createTime):'',status,payment,post_fee,orders:lines};
-   if(hasViewer(cells['operations_'+tid]?.events?.viewLogistic,tid))order.viewer=true;
    if(lines.length===1&&lines[0]){
     const item=lines[0],amount=cents(item.payment);
     if(!item.sku_id||item.sku_id==='0')item.sku_id=repeatSku(cells['operations_'+tid]?.events?.buyAgainTao,item);
@@ -410,7 +402,6 @@ const CargoTaobao=(()=>{
    return {...latest,combine_logistics_details,sid:order.sid,logistics_company:order.logistics_company}
   });
   const result=parse(resolved);
-  result.viewers=new Set(resolved.filter(o=>o.viewer===true).map(o=>o.tid));
   // The detail API links a parcel to the parent order only. Check the
   // complete order before any date filters, selection or rejected lines.
   const eligible=new Set(),review=new Set();

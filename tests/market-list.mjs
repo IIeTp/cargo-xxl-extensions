@@ -26,10 +26,9 @@ for(const taobao of [false,true]){
  const {document,window}=parseHTML('<html><body>'+html+'</body></html>');
  const api=taobao?'mtop.taobao.order.queryboughtlistv2':'mtop.1688.trading.dataline.service';
  const endpoint='https://h5api.m.'+(taobao?'taobao':'1688')+'.com/h5/'+api+'/1.0/';
- let missingTrack=false,viewer='https://market.m.taobao.com/app/dinamic/pc-trade-logistics/home.html?orderId='+id+'&entrance=pc';
+ let missingTrack=false;
  const payload=paid=>({api,data:{data:taobao?{
   ['shopInfo_'+id]:{fields:{createTime:time,orderId:id,tradeTitle:paid?'交易成功':'待付款',sellerName:'PRIVATE'}},
-  ['operations_'+id]:{events:{viewLogistic:[{fields:{url:viewer}}]}},
   ['orderItemInfo_'+id+'_'+id]:{events:{subAddBagAgain:[{fields:{mtopConfig:{data:{itemId:'1234',skuId:'3456'}}}}]},
    fields:{orderId:id,item:{itemId:'1234',title:'商品',quantity:'1',skuText:'XL',
     priceInfo:{actualTotalFee:'￥8.20'},pic:'//img.alicdn.com/a/photo_!!8.jpg'}}},
@@ -72,15 +71,6 @@ for(const taobao of [false,true]){
   assert.equal(updated.cards[0].ready.id,before.id);
   assert.equal(updated.cards[0].ready.path,r.path);
   assert.equal(result.cards[0].canTrack,true);
-  assert.equal(result.cards[0].viewer,true);
-  assert.ok(!('viewer' in r));
-  assert.ok(!JSON.stringify(result).includes('market.m.taobao.com'));
-  const valid=viewer;
-  for(viewer of [valid.replace(id,extra),valid.replace('market.m.','other.'),valid+'&orderId='+extra,valid.replace('home.html','other.html')]){
-   await load(endpoint,true);
-   assert.equal((await read()).cards[0].viewer,false)
-  }
-  viewer=valid;
   assert.ok(!adapter.remember(r,{orderId:extra,tracking:'SF12345678',carrier:'快递'}));
   assert.ok(adapter.remember(r,{orderId:id,tracking:'SF12345678',carrier:'快递'}));
   assert.equal((await read()).cards[0].ready.tracking,'SF12345678');
@@ -88,7 +78,6 @@ for(const taobao of [false,true]){
   assert.equal((await adapter.snapshot('another')).cards[0].ready.tracking,'');
   const file=await adapter.snapshot('main',payload(true));
   assert.equal(file.cards[0].ready.tracking,'');
-  assert.equal(file.cards[0].viewer,false);
   assert.equal(file.cards[0].canTrack,false)
  }
  else {
@@ -122,6 +111,6 @@ for(const taobao of [false,true]){
  assert.equal(combined.path,r.path);
  document.body.replaceChildren();
  assert.equal((await read()).cards.length,0);
- assert.equal(requests,taobao?8:4)
+ assert.equal(requests,4)
 }
 console.log('PASS: buyer list responses, visibility, payment refresh, no extra requests');

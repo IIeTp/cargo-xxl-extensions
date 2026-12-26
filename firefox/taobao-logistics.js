@@ -1,21 +1,17 @@
 'use strict';
-// The buyer list or a verified, same-window Taobao logistics viewer.
+// Executed only in the buyer tab, with the site's own MTOP client.
 // This function must be self-contained for scripting.executeScript.
-async function taobaoLogistics(orderId,anchor){
- if(!/^[1-9]\d{5,31}$/.test(orderId))return {error:'missing'};
- if(anchor){
-  const url=new URL(location.href);
-  if(url.origin!=='https://market.m.taobao.com'||url.pathname!=='/app/dinamic/pc-trade-logistics/home.html'||
-     url.searchParams.getAll('orderId').length!==1||url.searchParams.get('orderId')!==anchor)return {error:'viewer'};
- }else if(location.origin!=='https://buyertrade.taobao.com'||!location.pathname.startsWith('/trade/itemlist/')||
-    !document.getElementById('shopOrderContainer_'+orderId))return {error:'missing'};
+async function taobaoLogistics(orderId){
+ if(location.origin!=='https://buyertrade.taobao.com'||!location.pathname.startsWith('/trade/itemlist/')||
+    !/^[1-9]\d{5,31}$/.test(orderId)||!document.getElementById('shopOrderContainer_'+orderId))return {error:'missing'};
  const client=window.lib?.mtop;
  if(typeof client?.request!=='function')return {error:'client'};
  const api='mtop.taobao.logistics.detailorlist.query';
  function failure(packet){
   // Only return a category. MTOP messages may include private data.
   const ret=packet?.ret;
-  const code=String((Array.isArray(ret)?ret[0]:ret)||'').split('::')[0];
+  const code=String((Array.isArray(ret)?ret[0]:ret)||'').split('::')[0].trim().toUpperCase();
+  if(code==='NOSUCHORDER')return {error:'noHistory'};
   if(/VALIDATE|LIMIT|TRAFFIC|FREQUENT|RISK|CAPTCHA|THROTTL|FLOW_CONTROL|RGV587|USER_INPUT/.test(code))return {error:'limited'};
   if(/SESSION|LOGIN|SID_INVALID|UNIT_PROTECT/.test(code))return {error:'login'};
   if(/AUTH|FORBIDDEN|PERMISSION|ILLEGAL_ACCESS|ACCESS_DENIED|TOKEN|SIGN_ERROR/.test(code))return {error:'denied'};
@@ -34,14 +30,10 @@ async function taobaoLogistics(orderId,anchor){
  let timer;
  try{
   const result=await Promise.race([
-   new Promise((resolve,reject)=>{
-    // The desktop logistics viewer uses the site's JSONP transport, unlike
-    // the order list. MTOP manages the request and parses the response.
-    const task=client.request({api,v:'1.0',type:'GET',dataType:'jsonp',needLogin:true,LoginRequest:true,
-     data:{orderId},timeout:10000},resolve,reject);
-    if(typeof task?.then==='function')task.then(resolve,reject)
-   }),
-   new Promise(resolve=>{timer=setTimeout(()=>resolve(null),12000)})
+   // The logistics API requires the web client identifier even on the buyer list.
+   client.request({api,v:'1.0',type:'GET',dataType:'jsonp',needLogin:true,LoginRequest:true,
+    ttid:'#t#ip##_h5_web_default',data:{orderId},timeout:20000}),
+   new Promise(resolve=>{timer=setTimeout(()=>resolve(null),22000)})
   ]);
   if(!result)return {error:'timeout'};
   if(!/^SUCCESS(?:$|::)/.test(result.ret?.[0]))return failure(result);
