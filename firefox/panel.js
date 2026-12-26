@@ -174,8 +174,16 @@
   choose('',source)
  }
  async function start(picked){
+  let delivery;
+  if(market?.source==='taobao'&&!importFile&&picked.some(c=>c.canTrack)){
+   delivery=await lookupTracks(picked);
+   if(!delivery)return;
+   // Preserve the original selection, allowing only the delivery changes
+   // verified within this tab. The fresh list check below still applies.
+   picked=picked.map(market.withDelivery)
+  }
   const token=loadToken;
-  // Check again on the click. A refreshed list must not leak other dates into the selection.
+  // A refreshed list must not leak other dates into the selection.
   const current=new Map();
   const snapshot=market?await readList():null;
   const cards=market?snapshot.cards:CargoPdd.list(document,seenCards);
@@ -192,7 +200,7 @@
    rows.push(row)
   }
   if(!rows.length)return;
-  const job=await tell('put',{rows,space:plan?.space,origin:plan?.origin});
+  const job=await tell('put',{rows,space:plan?.space,origin:plan?.origin,delivery});
   if(token!==loadToken)return;
   if(!job){showError('Выбор устарел. Обнови список заказов и повтори.');return}
   if(job.tooLarge){
@@ -558,7 +566,7 @@
     results.append(node('p',limited?'За этот период заказов пока нет. Проверь даты и загруженные страницы.':
      'Открой «Мои заказы» и дождись появления покупок.','notice'));return
    }
-   results.append(orderList(cards,viewFor,()=>choose(note,source)))
+   results.append(orderList(cards,viewFor))
   }
   render()
  }
@@ -617,10 +625,10 @@
    await sleep(900)
   }
  }
- async function lookupTracks(options){
+ async function lookupTracks(picked){
   const token=++loadToken,groups=new Map();
-  for(const entry of options){
-   if(!entry.canTrack||!selected(entry.ready))continue;
+  for(const entry of picked){
+   if(!entry.canTrack)continue;
    const id=entry.ready.orderId;
    if(!groups.has(id))groups.set(id,[]);
    groups.get(id).push(entry)
@@ -647,38 +655,40 @@
   status.setAttribute('role','status');progress.max=work.length;
   progress.setAttribute('aria-label','Получение треков');
   const failures=[];
-  let found=0,checked=0,consecutive=0;
-  async function finish(){
+  let checked=0,consecutive=0;
+  async function cancel(){
    if(token!==loadToken)return;
    const end=++loadToken,snapshot=await readList();
    if(end!==loadToken)return;
    snapshot.issues.push(...failures);
-   const skipped=work.length-checked;
-   choose((anchor?'Вкладка логистики · ':'Список · ')+'С треком · '+found+' из '+work.length+' заказов'+(skipped?' · Не проверено '+skipped:'')+
-    (failures.length?' · '+failures[0]:''),snapshot)
+   choose('Сбор остановлен. Найденные треки сохранены в списке.',snapshot)
   }
-  panel.append(status,progress,button('Остановить',finish));
+  const stop=button('Остановить',cancel);
+  panel.append(status,progress,stop);
   for(const [orderId,entries] of work){
    if(token!==loadToken)return;
-   status.textContent='Проверяю заказ '+(checked+1)+' из '+work.length;
+   status.textContent='Получаю треки · Заказ '+(checked+1)+' из '+work.length;
    progress.value=checked;
    const visible=await CargoPages.focus(orderId,readCurrent,()=>token===loadToken);
    if(token!==loadToken)return;
-   if(!visible){failures.push('Не удалось вернуться к нужной странице заказов.');break}
-   if(!document.getElementById('shopOrderContainer_'+orderId)){failures.push(errors.missing);break}
+   if(!visible||!document.getElementById('shopOrderContainer_'+orderId)){
+    const snapshot=await readList();
+    if(token===loadToken)choose(visible?errors.missing:'Не удалось вернуться к нужной странице заказов.',snapshot);
+    return
+   }
    const result=await tell('taobao-track',{orderId,anchor}).catch(()=>null);
    if(token!==loadToken)return;
    progress.value=++checked;
    if(result?.tracking&&entries.some(c=>c.confirm)){
     const chosen=await confirmParcel(entries,result);
     if(token!==loadToken)return;
-    if(chosen.length&&chosen.every(c=>market.remember(c.ready,result)))found++;
-    else failures.push('№ '+orderId+' · Привязка пропущена.');
+    const assigned=chosen.filter(c=>market.remember(c.ready,result)).length;
+    if(assigned<entries.length)failures.push('№ '+orderId+' · '+(assigned?'Подтверждена только часть позиций.':'Привязка пропущена.'));
     heading('Доставка Taobao');
-    panel.append(status,progress,button('Остановить',finish));
+    panel.append(status,progress,stop);
     consecutive=0
    }
-   else if(entries.length===1&&market.remember(entries[0].ready,result)){found++;consecutive=0}
+   else if(entries.length===1&&market.remember(entries[0].ready,result))consecutive=0;
    else{
     const reason=result?.error||(result?.tracking?'mismatch':'bridge');
     failures.push('№ '+orderId+' · '+(errors[reason]||errors.failed));
@@ -688,7 +698,10 @@
    }
    if(checked<work.length)await sleep(500)
   }
-  await finish()
+  if(token!==loadToken)return;
+  stop.disabled=true;
+  for(const [id] of work.slice(checked))failures.push('№ '+id+' · Не проверен после остановки очереди.');
+  return {viewer:!!anchor,checked,total:work.length,failures}
  }
  function confirmParcel(entries,parcel){
   return new Promise(resolve=>{
@@ -707,25 +720,12 @@
     list,apply,button('Пропустить',()=>resolve([])))
   })
  }
- function orderList(cards,viewFor,back){
+ function orderList(cards,viewFor){
   const options=cards.filter(c=>c.ready),bar=node('div','','bar'),list=node('div','','items'),total=node('div','','summary');
   const content=document.createDocumentFragment();
   list.tabIndex=0;list.setAttribute('role','group');list.setAttribute('aria-label',options.length?'Заказы за выбранный период':'Причины пропуска');
   total.setAttribute('aria-live','polite');total.setAttribute('aria-atomic','true');
-  const collect=button('Собрать выбранные',()=>{
-   const picked=options.filter(c=>selected(c.ready));
-   const missing=lookup&&picked.filter(c=>c.canTrack).length;
-   if(!missing)return start(picked);
-   heading('Доставка Taobao');
-   panel.append(node('strong','Отправленные позиции без трека · '+missing+' из '+picked.length),
-    node('p','Можно запросить номера в Taobao. Если продолжить сейчас, эти позиции будут переданы без трека.'),
-    button('Получить треки',()=>lookupTracks(picked),'primary','truck'),
-    button('Продолжить без трека · '+missing,()=>start(picked)),
-    button('К выбору заказов',back,'plain','back'))
-  },'primary','next');
-  const lookup=market?.source==='taobao'&&!importFile&&options.some(c=>c.canTrack)?
-   button('Получить треки',()=>lookupTracks(options),'','truck'):null;
-  if(lookup)lookup.title='Для отправленных заказов без трека. Состав общих посылок надо подтвердить.';
+  const collect=button('Собрать выбранные',()=>start(options.filter(c=>selected(c.ready))),'primary','next');
   const boxes=new Map();
   let count=0,tracks=0,sum=0,returns=0;
   function account(row,direction){
@@ -741,7 +741,6 @@
    tracking.textContent=trackSummary(count,tracks,returns);
    amount.textContent=price(sum);
    collect.disabled=!count;
-   if(lookup)lookup.disabled=!options.some(c=>c.canTrack&&selected(c.ready));
    clear.disabled=!count
   }
   function apply(test){
@@ -788,13 +787,7 @@
   // Keep the action outside virtual rows. Their measured heights change as
   // they scroll into view, and must not move the button during a click.
   appendCards();content.append(list,more);
-  if(options.length){
-   content.append(total);
-   if(lookup){
-    const actions=node('div','','shop-tools');
-    actions.append(lookup,collect);content.append(actions)
-   }else content.append(collect)
-  }
+  if(options.length)content.append(total,collect);
   update();return content
  }
  async function showResults(job){
@@ -809,7 +802,16 @@
   info.append(node('b',price(sum)),node('small',trackSummary(rows.length,tracks,returns)));
   ok.append(icon('parcel'),info);panel.append(ok);
   if(returns)panel.append(node('p','Возвраты попадут в историю. В сумму покупок они не входят.'));
-  if(tracks<purchases.length)panel.append(node('p','Треки можно обновить позже из Cargo XXL.'));
+  if(job.delivery){
+   const {checked,total,viewer,failures}=job.delivery;
+   const report=node('div','','dates'),details=node('details');
+   details.append(node('summary',(viewer?'Вкладка логистики':'Список Taobao')+' · Проверено заказов '+checked+' из '+total));
+   if(failures.length)report.append(node('p',failures[0],'notice'));
+   for(const issue of failures)details.append(node('small',issue));
+   const found=new Set(purchases.filter(r=>r.tracking).map(r=>'№ '+r.orderId+' · '+[r.carrier,r.tracking].filter(Boolean).join(' · ')));
+   for(const text of found)details.append(node('small',text));
+   report.append(details);panel.append(report)
+  }else if(tracks<purchases.length)panel.append(node('p','Треки можно обновить позже из Cargo XXL.'));
   panel.append(node('p','Проверь покупки и назначь получателей в Cargo XXL. Заказы сохранятся после подтверждения.'));
   const destination=node('p','Сервер · '+origin,'destination'),notice=node('p');
   notice.setAttribute('role','status');notice.hidden=true;

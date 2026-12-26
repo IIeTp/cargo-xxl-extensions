@@ -71,6 +71,7 @@ async function checkShopPanels(browser,folder){
     sendMessage:async m=>{
      if(m.type==='plan')return {known:{},space:'a'.repeat(24),origin:'http://127.0.0.1:8777'};
      if(m.type==='put')return {...m,id:'draft'};
+     if(m.type==='edit')return m.id==='draft';
      if(m.type==='taobao-track')return taobaoLogistics(m.orderId);
      if(m.type==='destination')return 'http://127.0.0.1:8777';
      return null
@@ -90,19 +91,18 @@ async function checkShopPanels(browser,folder){
   if(market==='taobao'){
    assert.equal(await p.evaluate(()=>window.lookups),0);
    await button('Снять').click();
-   assert.ok(!await button('Получить треки').isEnabled());
+   assert.equal(await button('Получить треки').count(),0);
+   assert.ok(await button('Собрать выбранные').isDisabled());
    await button('Выбрать все').click();
-   await button('Собрать выбранные').click();
-   await button('К выбору заказов').click();
-   assert.equal(await section.locator('.items input:checked').count(),1);
-   await button('Собрать выбранные').click();
-   assert.ok(await button('Продолжить без трека · 1').isVisible());
-   assert.equal(await p.evaluate(()=>window.lookups),0);
-   await button('Получить треки').click();
-   await section.getByText('SF12008999',{exact:true}).waitFor();
-   assert.equal(await p.evaluate(()=>window.lookups),1)
+   assert.equal(await p.evaluate(()=>window.lookups),0)
   }
   await button('Собрать выбранные').click();
+  await button('Передать в Cargo XXL').waitFor();
+  if(market==='taobao'){
+   assert.equal(await p.evaluate(()=>window.lookups),1);
+   await section.getByText('С треком 1 · Без трека 0',{exact:true}).waitFor();
+   assert.ok((await section.locator('details').textContent()).includes('SF12008999'))
+  }
   const [file]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
   const packet=JSON.parse(fs.readFileSync(await file.path()));
   assert.equal(packet.format,'cargoxxl/market-1');
@@ -157,11 +157,10 @@ async function checkShopPanels(browser,folder){
    assert.equal(await section.locator('.items label').count(),2);
    assert.equal(await p.evaluate(()=>window.lookups),0);
    await button('Выбрать все').click();
-   await button('Получить треки').click();
-   await section.getByText('SF12008999',{exact:true}).waitFor();
-   assert.equal(await p.evaluate(()=>window.lookups),2);
    await button('Собрать выбранные').click();
-   await button('Продолжить без трека · 1').click();
+   await button('Передать в Cargo XXL').waitFor();
+   await section.getByText('С треком 1 · Без трека 1',{exact:true}).waitFor();
+   assert.match(await section.locator('details').textContent(),/12345678998765432108.*Taobao не указал трек/);
    assert.equal(await p.evaluate(()=>window.lookups),2);
    const [filtered]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
    const rows=JSON.parse(fs.readFileSync(await filtered.path())).rows;
@@ -172,13 +171,23 @@ async function checkShopPanels(browser,folder){
    await button('Найти заказы').click();
    await section.getByText('Найдено · 3',{exact:true}).waitFor();
    await button('Выбрать все').click();
-   await button('Получить треки').click();
+   await button('Собрать выбранные').click();
    await button('Привязать трек').waitFor();
    assert.ok(!await button('Привязать трек').isEnabled());
    await button('Пропустить').click();
-   await section.getByText('SF12008999',{exact:true}).waitFor();
+   await button('Передать в Cargo XXL').waitFor();
+   assert.match(await section.locator('details').textContent(),/Привязка пропущена/);
    assert.equal(await p.evaluate(()=>window.lookups),3);
-   assert.equal(await section.locator('.items label').count(),3)
+   await button('Изменить выбор').click();
+   await section.locator('.items label').first().waitFor();
+   assert.equal(await section.locator('.items input:checked').count(),3);
+   await section.getByText('SF12008999',{exact:true}).waitFor();
+   await p.evaluate(()=>{window.lib.mtop.request=async()=>new Promise(()=>{})});
+   await button('Собрать выбранные').click();
+   await button('Остановить').click();
+   await section.locator('.items label').first().waitFor();
+   assert.equal(await section.locator('.items input:checked').count(),3);
+   assert.equal(await button('Передать в Cargo XXL').count(),0)
   }else{
    const from=section.locator('#cargo-from'),to=section.locator('#cargo-to');
    await from.fill('03.09.2026');

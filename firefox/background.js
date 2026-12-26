@@ -170,6 +170,8 @@ async function handle(message,sender){
   }
   const next={id:crypto.randomUUID(),rows:message.rows,time:Date.now()};
   if(market!=='pdd')next.market=market;
+  // Keep the summary with the draft only. Export and handoff use job.rows.
+  if(market==='taobao'&&message.delivery)next.delivery=message.delivery;
   if(message.space){next.space=message.space;next.origin=message.origin}
   try{await memory.set({[key]:next})}catch{return {tooLarge:true}}
   return next
