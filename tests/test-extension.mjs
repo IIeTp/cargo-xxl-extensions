@@ -1,5 +1,6 @@
 // Run with Node and linkedom (or pass the path to its standalone worker.js).
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {resolve} from 'node:path';
@@ -321,6 +322,10 @@ assert.equal(root.querySelectorAll('.brand path').length,6);
 assert.ok(root.querySelector('[aria-label="Обновить"]'));
 const thumb=root.querySelector('.thumbnail img');
 assert.match(thumb.src,/^https:\/\/img.pddpic.com\/goods\/a1/);
+assert.match(thumb.src,/thumbnail\/200x$/);
+assert.equal(root.querySelectorAll('.items .stage').length,2);
+assert.equal(root.querySelectorAll('.items .meta time').length,2);
+assert.equal(root.querySelectorAll('.items input').length,2);
 thumb.onerror();
 assert.ok(root.querySelector('.thumbnail svg'));
 assert.match(root.querySelector('section').textContent,/С треком 1 · Без трека 1/);
@@ -537,6 +542,18 @@ console.log('PASS: offline retry, server changes require confirmation, only the 
 // Simulate the app and authenticated order list, including a manual recheck
 // and switching workspaces while a packet is awaiting confirmation.
 const ownerSpace='a'.repeat(24),otherSpace='b'.repeat(24);
+browser.tabs.query=async()=>[{id:44,url:'http://127.0.0.1:8888/#orders'}];
+const planReason=async()=> (await listen.send({type:'plan'},opened)).unavailable;
+assert.equal(await planReason(),'tab');
+browser.tabs.query=async()=>[{id:44,url:server+'/#orders'}];
+browser.tabs.sendMessage=async()=>{throw Error('No listener')};
+assert.equal(await planReason(),'reload');
+browser.tabs.sendMessage=async()=>null;
+assert.equal(await planReason(),'account');
+visit(list,[first,second]);
+await press('Cargo XXL');
+assert.ok(root.querySelector('.hint').textContent.includes(server));
+assert.ok(!root.querySelector('.items input').checked);
 const plan={space:ownerSpace,known:{
  [first.orderSn]:{day:'2026-03-11',refresh:false},
  [second.orderSn]:{day:'2026-03-11',refresh:true}
@@ -702,21 +719,34 @@ for(const [market,url,fixture] of [
 ]){
  visit(fixture,[],url);
  await press('Cargo XXL');
- const field=root.querySelector('input[type=text][maxlength="24"]')||root.querySelector('label.line input');
- field.value='demo';field.oninput();
- await press('Применить');await press('Выбрать все');await press('Собрать выбранные');
+ const panelText=()=>root.querySelector('section').textContent;
+ assert.doesNotMatch(panelText(),/Аккаунт|Применить/);
+ assert.equal(root.querySelector('label.line input'),null);
+ await press('Выбрать все');await press('Собрать выбранные');
  const [row]=memory['list-5'].rows;
- assert.equal(row.market,market);assert.equal(row.account,'demo');
+ assert.equal(row.market,market);assert.equal(row.account,'main');
+ assert.doesNotMatch(panelText(),/ · main/);
  await listen.close(5);
  browser.tabs.create=async opts=>{assert.equal(opts.url,url);return {id:5}};
- plan.known[row.id]={day:row.date.slice(0,10),refresh:false};
- assert.ok((await listen.send({type:'sync',order:row.id,market,alias:'demo',plan},appSender)).ok);
- visit(fixture,[],url);await press('Собрать выбранные');
- assert.equal(memory['list-5'].rows[0].id,row.id);
- await listen.close(5)
+ // Orders imported with a custom label still refresh under their original ID.
+ const hash=createHash('sha256').update([market,'demo',row.orderId,row.lineId].join('/')).digest('hex').slice(0,32);
+ for(const [alias,id] of [[undefined,row.id],['demo',row.id.slice(0,3)+hash]]){
+  plan.known[id]={day:row.date.slice(0,10),refresh:false};
+  assert.ok((await listen.send({type:'sync',order:id,market,alias,plan},appSender)).ok);
+  visit(fixture,[],url);await press('Собрать выбранные');
+  assert.equal(memory['list-5'].rows[0].id,id);
+  assert.doesNotMatch(panelText(),/ · (main|demo)/);
+  await press('Очистить и начать заново');
+  assert.doesNotMatch(panelText(),/Аккаунт|Применить/);
+  await press('Выбрать все');await press('Собрать выбранные');
+  assert.equal(memory['list-5'].rows[0].id,row.id);
+  await listen.close(5)
+ }
 }
-console.log('PASS: both marketplace panels, account selection and targeted refresh.');
+console.log('PASS: both marketplace panels, automatic imports and targeted refresh with legacy labels.');
 await import('./market-taobao.mjs');
 await import('./market-1688.mjs');
 await import('./market-bridge.mjs');
 await import('./market-list.mjs');
+await import('./taobao-logistics.mjs');
+await import('./market-pages.mjs');

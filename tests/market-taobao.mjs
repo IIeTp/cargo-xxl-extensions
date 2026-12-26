@@ -8,6 +8,17 @@ const source=fs.readFileSync(new URL('../firefox/market-taobao.js',import.meta.u
 const adapter=vm.runInNewContext(source+'\nCargoTaobao',{URL});
 const read=value=>structuredClone(adapter.fromJSON(value));
 const scan=html=>structuredClone(adapter.scan(parseHTML('<html><body>'+html+'</body></html>').document));
+{
+ const id='9100000000000000001';
+ const line=qty=>'<div class="order-item" data-qty="'+qty+'" data-payment="4.00"><span class="item-title">商品</span></div>';
+ const multi=items=>scan('<div class="js-order-container" id="shopOrderContainer_'+id+'">订单号: '+id+
+  ' 2026-03-09 交易成功'+items+'</div>');
+ const split=multi(line(1)+line(1)),pair=multi(line(2));
+ assert.equal(split.rows.length,2);
+ assert.equal(pair.rows.length,1);
+ assert.equal(split.trackable.size,0);
+ assert.equal(pair.trackable.size,0)
+}
 function skipped(result){
  assert.deepEqual(result.rows,[]);
  assert.ok(result.issues.length&&result.issues.every(msg=>typeof msg==='string'&&/[а-я]/.test(msg)))
@@ -119,7 +130,7 @@ skipped(scan(card(unit+two,'52.99')));
 // A product thumbnail on the desktop list is the background of an item
 // link. The neighboring image-search button and seller badge are unrelated.
 const thumbnail='//img.alicdn.com/imgextra/i2/900/O1CNdemo_!!900.jpg_200x200.jpg';
-const expected='https://img.alicdn.com/imgextra/i2/900/O1CNdemo_%21%21900.jpg_200x200.jpg';
+const expected='https://img.alicdn.com/imgextra/i2/900/O1CNdemo_%21%21900.jpg';
 const desktop=(pic,price='16.00')=>`<div class="itemInfo--demo trade-bought-list-order-info">
  <div class="itemInfoColItem--demo">
   <div class="imageContainer--demo">
@@ -155,6 +166,11 @@ function buyerPage(shop=webShop,items=[webItem],total='￥36.05',post='￥3.00',
  return read({api:'mtop.taobao.order.queryboughtlistv2',data:{data}})
 }
 const webRow=buyerPage().rows[0];
+// Older orders may show a unit price. Accept only if the total proves it.
+assert.equal(buyerPage(webShop,[webItem],'￥69.10','￥3.00').rows[0].cny,6910);
+assert.equal(buyerPage(webShop,[webItem],'￥66.10','￥0.00').rows[0].cny,6610);
+skipped(buyerPage(webShop,[webItem],'￥69.11','￥3.00'));
+skipped(buyerPage({...webShop,tradeTitle:'交易关闭'},[webItem],'￥69.10','￥3.00'));
 assert.equal(webRow?.path,expected);
 assert.equal(webRow.cny,3605);
 assert.equal(webRow.lineId,shirt.oid);
@@ -168,3 +184,19 @@ const refundItem={...webItem,refundStatus:'退款成功'};
 assert.equal(buyerPage(closedOrder,[refundItem],'￥33.05','￥0','33.05').rows[0].stage,'refunded');
 skipped(buyerPage(closedOrder,[refundItem],'￥33.05','￥0','2.00'));
 skipped(buyerPage(closedOrder,[webItem],'￥33.05','￥0'));
+
+// A repeat purchase action is only a fallback for the same, single product.
+function repeat(link,second=false,skuId){
+ const web={['shopInfo_'+tid]:{fields:webShop},['orderPayment_'+tid]:{fields:{actualFee:{value:second?'￥66.10':'￥33.05'}}},
+  ['operations_'+tid]:{events:{buyAgainTao:[{fields:{url:link}}]}}};
+ for(const oid of second?[shirt.oid,bag.oid]:[shirt.oid])web['orderItemInfo_'+tid+'_'+oid]={fields:{orderId:tid,item:{...webItem,skuId}}};
+ return read({api:'mtop.taobao.order.queryboughtlistv2',data:{data:web}}).rows[0].skuId
+}
+const repeatLink='https://item.taobao.com/item.htm?id=998877&skuId=9876543210123456789';
+assert.equal(repeat(repeatLink),'9876543210123456789');
+assert.equal(repeat(repeatLink,true),undefined);
+assert.equal(repeat(repeatLink,false,'222'),'222');
+for(const link of [repeatLink+'&skuId=22',repeatLink.replace('998877','1234'),repeatLink.replace('item.taobao.com','other.example')])
+ assert.equal(repeat(link),undefined);
+assert.equal(scan(card(desktop('//img.alicdn.com/a/photo_200x200.jpg'),'16.00')).rows[0].path,'https://img.alicdn.com/a/photo_200x200.jpg');
+assert.equal(scan(card(desktop('//img.alicdn.com/a/full.png_200x200.jpg?time=100'),'16.00')).rows[0].path,'https://img.alicdn.com/a/full.png');

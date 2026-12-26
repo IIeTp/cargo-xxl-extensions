@@ -12,19 +12,36 @@ async function jobFor(tab){
 }
 // Ask an already authenticated Cargo tab for order numbers, dates and refresh flags only.
 async function planFor(origin){
- if(!ext.tabs.query)return null;
+ if(!ext.tabs.query)return {origin,unavailable:'reload'};
  const matches=CargoServer.access(origin).origins;
  const tabs=await ext.tabs.query({url:matches});
+ let unavailable='tab';
  for(const t of tabs){
   if(!t.url||new URL(t.url).origin!==origin||new URL(t.url).pathname!=='/')continue;
+  if(unavailable==='tab')unavailable='reload';
   try{
    const plan=await ext.tabs.sendMessage(t.id,{type:'cargo-plan',origin});
    if(plan?.known&&/^[a-f0-9]{24}$/.test(plan.space))return {...plan,origin}
+   if(plan===null)unavailable='account'
   }catch{}
  }
- return null
+ return {origin,unavailable}
 }
 const intentKey=id=>'refresh-'+id,openKey=id=>'open-'+id;
+async function lookupParcel(message,sender){
+ if(sender.frameId!==0||!sender.tab||cargoShop(new URL(sender.url))!=='taobao'||
+    typeof message.orderId!=='string'||!/^[1-9]\d{5,31}$/.test(message.orderId))return;
+ const {orderId}=message;
+ const [frame]=await ext.scripting.executeScript({target:{tabId:sender.tab.id,frameIds:[0]},
+  world:'MAIN',func:taobaoLogistics,args:[orderId]});
+ const data=frame?.result;
+ if(frame?.frameId!==0||!data)return {error:'bridge'};
+ if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty','noHistory',
+  'denied','api','format','network','sdk','business','clientId','params','service'].includes(data.error)?data.error:'failed'};
+ if(data.orderId!==orderId||typeof data.tracking!=='string'||!/^[A-Z0-9]{6,48}$/.test(data.tracking)||
+    typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};
+ return {orderId,tracking:data.tracking,carrier:data.carrier,signed:data.signed===true}
+}
 async function handle(message,sender){
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
@@ -130,6 +147,8 @@ async function handle(message,sender){
   }
   const next={id:crypto.randomUUID(),rows:message.rows,time:Date.now()};
   if(market!=='pdd')next.market=market;
+  // Keep the summary with the draft only. Export and handoff use job.rows.
+  if(market==='taobao'&&message.delivery)next.delivery=message.delivery;
   if(message.space){next.space=message.space;next.origin=message.origin}
   try{await memory.set({[key]:next})}catch{return {tooLarge:true}}
   return next
@@ -139,6 +158,11 @@ async function handle(message,sender){
 let tail=Promise.resolve();
 // Keep the reply channel open while storage or the network is pending.
 ext.runtime.onMessage.addListener((message,sender,reply)=>{
+ // A slow logistics response must not block other tabs or the transfer queue.
+ if(message.type==='taobao-track'){
+  lookupParcel(message,sender).then(reply,()=>reply({error:'bridge'}));
+  return true
+ }
  const result=tail.then(()=>handle(message,sender));
  tail=result.catch(()=>{});
  result.then(reply,()=>reply(null));

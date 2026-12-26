@@ -15,9 +15,13 @@ const local='http://127.0.0.1:8777',remote='https://cargo.example:8443';
 let server,queries=0,tabs=[],mode='ok',grants=true,receiver;
 const events=[],requests=[],origins=new Set(['http://127.0.0.1/*']);
 const browser={
- runtime:{sendMessage:async m=>events.push(m.type),getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings')},
+ runtime:{sendMessage:async m=>events.push(m.type+' '+m.market),getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings')},
  tabs:{
-  query:async filter=>{assert.equal(filter.currentWindow,true);queries++;return tabs},
+  query:async filter=>{
+   assert.equal(filter.currentWindow,true);queries++;
+   assert.deepEqual([...filter.url].sort(),['https://air.1688.com/*','https://buyertrade.taobao.com/*','https://mobile.yangkeduo.com/*']);
+   return tabs
+  },
   create:async options=>events.push(options.url),
   update:async(id,options)=>events.push('activate '+id+' '+options.active),
   sendMessage:async(id,message)=>events.push(message.type+' '+id)
@@ -57,8 +61,15 @@ let p=await load('popup.html');
 assert.equal(queries,1);assert.deepEqual(events,[]);
 assert.deepEqual(calls,[local+'/api/health']);
 assert.equal(p('state').dataset.status,'ok');assert.equal(p('address').textContent,local);
-await p('orders').onclick();assert.equal(events.pop(),'open-orders');
-await p('login').onclick();assert.equal(events.pop(),'https://mobile.yangkeduo.com/login.html');
+assert.equal(p('login'),null);
+assert.doesNotMatch(source('settings.html'),/login\.html/);
+for(const [id,key,label] of [['orders','pdd','Pinduoduo'],['ordersTaobao','taobao','Taobao'],['orders1688','1688','1688']]){
+ const tile=p(id);
+ assert.equal(tile.textContent.trim(),label);
+ assert.equal(tile.dataset.open,'false');
+ assert.ok(source(tile.querySelector('img').getAttribute('src')).length);
+ await tile.onclick();assert.equal(events.pop(),'open-orders '+key)
+}
 await p('app').onclick();assert.equal(events.pop(),local+'/#orders');
 await p('settings').onclick();assert.equal(events.pop(),'settings');
 await p('configure').onclick();assert.equal(events.pop(),'settings');
@@ -69,13 +80,29 @@ assert.equal(events.length,0);
 await p('orders').onclick();assert.deepEqual(events.splice(0),['open 10']);
 tabs[0].active=false;
 await p('orders').onclick();assert.deepEqual(events.splice(0),['open 10','activate 10 true']);
+tabs=[
+ {id:11,url:'https://mobile.yangkeduo.com/goods.html'},
+ {id:12,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm'},
+ {id:13,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm?tab=all',active:true},
+ {id:14,url:'https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html'},
+ {id:15}
+];
+p=await load('popup.html');
+assert.equal(p('orders').dataset.open,'false');
+assert.equal(p('ordersTaobao').dataset.open,'true');
+assert.equal(p('orders1688').dataset.open,'true');
+assert.equal(p('ordersTaobao').textContent.trim(),'Taobao');
+await p('ordersTaobao').onclick();await p('orders1688').onclick();
+assert.deepEqual(events.splice(0),['open 13','open 14','activate 14 true']);
+tabs=[];
+await p('orders1688').onclick();assert.equal(events.pop(),'open-orders 1688');
 mode='offline';await p('refresh').onclick();
 assert.equal(p('state').dataset.status,'error');assert.equal(events.length,0);
 console.log('PASS: toolbar opens a menu without navigation, actions, tab reuse and server status.');
 const s=await load('settings.html'),field=s('server'),result=s('result');
 const save=()=>s('connection').onsubmit({preventDefault(){}});
 assert.equal(field.value,local);
-for(const value of ['','javascript:alert(1)','http://cargo.example','https://*.example','https://me:password@cargo.example','https://example.org/path','https://example.org?x','https://example.org/#foo','https://example.org:0','https://mobile.yangkeduo.com']){
+for(const value of ['','javascript:alert(1)','http://cargo.example','https://*.example','https://me:password@cargo.example','https://example.org/path','https://example.org?x','https://example.org/#foo','https://example.org:0','https://mobile.yangkeduo.com','https://market.m.taobao.com']){
  field.value=value;await save();assert.equal(result.dataset.status,'error',value);assert.equal(field.getAttribute('aria-invalid'),'true');
  assert.equal(server,undefined);assert.equal(requests.length,0)
 }

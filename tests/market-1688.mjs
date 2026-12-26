@@ -145,3 +145,19 @@ for(const patch of [{status:'waitbuyerpay'},{status:'cancel'},{gmtPayment:null},
 }
 const unmatched=scan(ru.replace('Заказ выполнен','Новый статус'));
 assert.ok(unmatched.issues[0].includes('Новый статус'));
+
+const webShip=(ext)=>fromJSON(webResponse([{...webOrder,orderEntries:[{...webLine,
+ entryExtension:{...webLine.entryExtension,...ext}}]}])).rows[0];
+assert.equal(webShip({logisticsCompanyName:'中通快递'}).carrier,'中通快递');
+assert.equal(webShip({logisticsCompanyName:'name',logisticsBillNo:'DIFFERENT'}).carrier,'');
+assert.equal(webShip({trackingNo:'123456789012345'}).carrier,'');
+const tooltip=(number,name)=>'<div role="tooltip"><span>Логистическая компания</span><b>'+name+
+ '</b><span>Номер транспортной накладной материкового Китая</span><span>'+number+'</span></div>';
+const withPanel=info=>scan(wrap(oneItem+'<div class="parcel">运单号：YT12121212</div>')+info).rows[0].carrier;
+assert.equal(withPanel(tooltip('YT12121212','顺丰速运')),'顺丰速运');
+assert.equal(withPanel(tooltip('YT12121213','顺丰速运')),'');
+assert.equal(withPanel(tooltip('YT12121212','A')+tooltip('YT12121212','B')),'');
+assert.equal(withPanel(tooltip('YT12121212','A').replace('role="tooltip"','hidden role="tooltip"')),'');
+const chinese='<div class="logistics-info">物流公司：圆通速递 运单号：YT12121212</div>';
+assert.equal(withPanel(chinese),'圆通速递');
+assert.equal(withPanel(chinese.replace('圆通速递','货主 12345678900')),'');
