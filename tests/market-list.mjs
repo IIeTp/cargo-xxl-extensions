@@ -28,7 +28,8 @@ for(const taobao of [false,true]){
  const endpoint='https://h5api.m.'+(taobao?'taobao':'1688')+'.com/h5/'+api+'/1.0/';
  const payload=paid=>({api,data:{data:taobao?{
   ['shopInfo_'+id]:{fields:{createTime:time,orderId:id,tradeTitle:paid?'交易成功':'待付款',sellerName:'PRIVATE'}},
-  ['orderItemInfo_'+id+'_'+id]:{fields:{orderId:id,item:{itemId:'1234',title:'商品',quantity:'1',skuText:'XL',
+  ['orderItemInfo_'+id+'_'+id]:{events:{subAddBagAgain:[{fields:{mtopConfig:{data:{itemId:'1234',skuId:'3456'}}}}]},
+   fields:{orderId:id,item:{itemId:'1234',title:'商品',quantity:'1',skuText:'XL',
     priceInfo:{actualTotalFee:'￥8.20'},pic:'//img.alicdn.com/a/photo_!!8.jpg'}}},
   ['orderPayment_'+id]:{fields:{actualFee:{value:'￥8.20'},pcPostFee:{value:'￥0.00'}}}
  }:{result:JSON.stringify({success:true,data:{data:[shop(id,paid?'success':'waitbuyerpay'),shop(extra,'success')]}})}}});
@@ -51,7 +52,8 @@ for(const taobao of [false,true]){
  const read=()=>adapter.snapshot('main');
  const load=async(url,ok)=>{await host.fetch(url,ok);await new Promise(resolve=>setImmediate(resolve))};
  await load(endpoint.replace('h5api.m.','wrong.'),true);
- assert.equal((await read()).cards[0].ready.path,'');
+ const before=(await read()).cards[0].ready;
+ assert.equal(before.path,'');
  await load(endpoint,true);
  const result=await read();
  assert.equal(result.cards.length,1);
@@ -59,7 +61,14 @@ for(const taobao of [false,true]){
  assert.equal(r.cny,820);
  assert.ok(r.path.endsWith('/a/photo_%21%218.jpg'));
  assert.equal(r.date,time);
- if(taobao)assert.equal(r.sku,'XL');
+ if(taobao){
+  assert.equal(r.sku,'XL');
+  assert.equal(r.skuId,'3456');
+  assert.equal(r.lineId,id);
+  const updated=await adapter.snapshot('main',null,{[before.id]:{refresh:false}});
+  assert.equal(updated.cards[0].ready.id,before.id);
+  assert.equal(updated.cards[0].ready.path,r.path)
+ }
  else assert.equal(r.tracking,'YT12345678');
  assert.ok(!JSON.stringify(result).includes('PRIVATE'));
  await load(endpoint,false);

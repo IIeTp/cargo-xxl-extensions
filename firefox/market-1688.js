@@ -193,7 +193,7 @@ const Cargo1688=(()=>{
    const entries=list(order.orderEntries),steps=list(order.newStepOrders);
    const payments=list(order.orderExtension?.stepOrderList);
    const total=text(order.sumPayment);
-   const paid=Number(order.gmtPayment)>0&&/^[1-9]\d{0,8}$/.test(total)&&steps.length===1&&
+   const paid=phase(order.status)&&Number(order.gmtPayment)>0&&/^[1-9]\d{0,8}$/.test(total)&&steps.length===1&&
     text(steps[0]?.paidFee)===total&&text(steps[0]?.payFee)===total&&
     payments.length===1&&['2','6'].includes(text(payments[0]?.payStatus));
    const baseInfo={idOfStr,createTime:text(order.gmtCreate),status:text(order.status),payStatus:paid?'2':'1'};
@@ -357,7 +357,7 @@ const Cargo1688=(()=>{
   }
   return {baseInfo,productItems,logisticsItems}
  }
- function scan(doc){
+ function scan(doc,lookup){
   const issues=new Set(),orders=[];
   // Avoid copying unrelated page text and the extension's own picker.
   function visit(node){
@@ -371,7 +371,21 @@ const Cargo1688=(()=>{
   }
   visit(doc.body||doc.documentElement);
   if(!orders.length&&!issues.size)issues.add('На странице нет видимых заказов 1688. Открой список покупок и дождись загрузки.');
-  return convert(orders,[],issues)
+  const recent=lookup?.(orders.map(orderKey));
+  const resolved=orders.map(order=>{
+   const latest=recent?.get(orderKey(order));
+   if(!latest||/待付款|未付款|取消|не оплач|отмен|ожидает оплаты/i.test(order.baseInfo.status))return order;
+   return latest
+  });
+  const result=convert(resolved,[],issues);
+  for(const row of result.rows){
+   const previous=orders.find(o=>orderKey(o)===row.orderId)?.productItems;
+   const matches=previous?.filter(p=>itemKey(p).startsWith('item-')&&
+    text(p.name)===row.original&&quantity(p.quantity)===row.qty&&
+    (previous.length===1||text(p.sku)===row.sku));
+   if(matches?.length===1)row.previousLineId=itemKey(matches[0])
+  }
+  return result
  }
  return {scan,fromJSON,buyerOrders,orderKey}
 })();

@@ -208,7 +208,11 @@ const CargoTaobao=(()=>{
    if(!groups.has(tid))groups.set(tid,[]);
    const rows=groups.get(tid);
    if(!item||digits(fields.orderId)!==tid){rows.push(null);continue}
-   rows.push({oid,num_iid:digits(item.itemId),title:text(item.title),num:text(item.quantity),
+   // The optional SKU reference is scoped to this exact item. Read only
+   // the identifiers, never invoke an action or save its parameters.
+   const ref=cell.events?.subAddBagAgain?.[0]?.fields?.mtopConfig?.data;
+   const sku_id=digits(item.skuId)||(digits(ref?.itemId)===digits(item.itemId)?digits(ref?.skuId):'');
+   rows.push({oid,num_iid:digits(item.itemId),sku_id,title:text(item.title),num:text(item.quantity),
     sku_properties_name:text(item.skuText),pic_path:picture(item.pic),
     payment:text(item.priceInfo?.actualTotalFee),refund_status:text(item.refundStatus)})
   }
@@ -345,10 +349,36 @@ const CargoTaobao=(()=>{
    logistics_company:attr('carrier')||company(header),
    post_fee:header.match(/(?:运费|快递费)\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d+)?)/)?.[1]}
  }
- function scan(doc){
+ function scan(doc,lookup){
   const cards=select(doc,cardSelector).filter(card=>!card.parentElement?.closest(cardSelector));
   if(!cards.length)return {rows:[],issues:['На странице нет видимых заказов Taobao. Открой раздел «已买到的宝贝» и дождись загрузки списка.']};
-  return parse(cards.map(orderFrom))
+  const orders=cards.map(orderFrom),recent=lookup?.(orders.map(o=>o.tid));
+  const previous=new Map();
+  const result=parse(orders.map(order=>{
+   const latest=recent?.get(order.tid);
+   if(!latest||unpaid.test(order.status)||!order.orders.length)return order;
+   const lines=list(latest.orders,'order');
+   if(lines.length!==order.orders.length)return {...order,orders:[]};
+   for(const line of lines){
+    if(!line)continue;
+    const matches=order.orders.filter(i=>i.oid===line.oid||i.oid?.startsWith('item-')&&
+     text(i.title)===text(line.title)&&qty(i.num)===qty(line.num)&&
+     (!i.num_iid||!line.num_iid||i.num_iid===line.num_iid)&&
+     (lines.length===1||text(i.sku_properties_name)===text(line.sku_properties_name)));
+    if(matches.length!==1)continue;
+    const item=matches[0];
+    if(item.oid!==line.oid)previous.set(order.tid+'/'+line.oid,item.oid);
+    line.pic_path||=item.pic_path;
+    line.invoice_no||=item.invoice_no;
+    line.logistics_company||=item.logistics_company
+   }
+   return {...latest,sid:order.sid,logistics_company:order.logistics_company}
+  }));
+  for(const row of result.rows){
+   const legacy=previous.get(row.orderId+'/'+row.lineId);
+   if(legacy)row.previousLineId=legacy
+  }
+  return result
  }
- return {scan,fromJSON,buyerOrders,orderKey:o=>o.tid}
+ return {scan,fromJSON,buyerOrders,orderKey:o=>o?.tid}
 })();

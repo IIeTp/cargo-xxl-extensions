@@ -4,7 +4,7 @@
  if(!market&&location.pathname!=='/orders.html')return;
  const shopName=market?.name||'Pinduoduo';
  let shopAccount='main',importFile=null;
- const readList=()=>market?market.snapshot(shopAccount,importFile):CargoPdd.scan(document,seenCards);
+ const readList=(known=plan?.known)=>market?market.snapshot(shopAccount,importFile,known):CargoPdd.scan(document,seenCards);
  const $=document.createElement.bind(document),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const ext=typeof browser==='undefined'?chrome:browser;
  const tell=(type,data={})=>ext.runtime.sendMessage({type,...data});
@@ -140,7 +140,7 @@
    // not loaded yet. Keep the download and transfer available in that case.
    const available=new Set();
    if(market)shopAccount=draft.rows[0].account;
-   source=await readList();
+   source=await readList(next?.known);
    if(token!==loadToken)return;
    for(const {ready} of source.cards)if(ready)available.add(ready.id);
    if(draft.rows.some(row=>!available.has(row.id))){
