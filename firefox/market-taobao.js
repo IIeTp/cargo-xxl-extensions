@@ -194,7 +194,46 @@ const CargoTaobao=(()=>{
   }
   return {rows,issues}
  }
+ // The desktop list has separate title, payment and line components.
+ // Join by the original string IDs, never by component order or item title.
+ function buyerOrders(value){
+  if(value?.api!=='mtop.taobao.order.queryboughtlistv2')return null;
+  const cells=value.data?.data;
+  if(!cells||typeof cells!=='object')return [];
+  const groups=new Map();
+  for(const [key,cell] of Object.entries(cells)){
+   const match=key.match(/^orderItemInfo_(\d{1,32})_(\d{1,32})$/);
+   if(!match)continue;
+   const [,tid,oid]=match,fields=cell?.fields,item=fields?.item;
+   if(!groups.has(tid))groups.set(tid,[]);
+   const rows=groups.get(tid);
+   if(!item||digits(fields.orderId)!==tid){rows.push(null);continue}
+   rows.push({oid,num_iid:digits(item.itemId),title:text(item.title),num:text(item.quantity),
+    sku_properties_name:text(item.skuText),pic_path:picture(item.pic),
+    payment:text(item.priceInfo?.actualTotalFee),refund_status:text(item.refundStatus)})
+  }
+  const orders=[];
+  for(const [tid,lines] of groups){
+   const shop=cells['shopInfo_'+tid]?.fields,pay=cells['orderPayment_'+tid]?.fields;
+   const payment=text(pay?.actualFee?.value),post_fee=text(pay?.pcPostFee?.value);
+   const total=cents(payment),post=cents(post_fee),status=text(shop?.tradeTitle);
+   const order={tid,created:digits(shop?.orderId)===tid?text(shop?.createTime):'',status,payment,post_fee,orders:lines};
+   if(lines.length===1&&lines[0]){
+    const item=lines[0],amount=cents(item.payment);
+    // Match the actual debit, including domestic shipping exactly once.
+    if(amount&&post&&amount+post===total)item.payment=payment;
+    if(item.refund_status==='退款成功'){
+     const refund=text(cells['orderStatus_'+tid]?.fields?.subTitle).match(/[¥￥]\s*([\d.,]+)$/)?.[1];
+     if(refund&&cents(refund)===total){item.refund_status='SUCCESS';item.refund_fee=refund}
+    }
+   }
+   orders.push(order)
+  }
+  return orders
+ }
  function fromJSON(value){
+  const page=buyerOrders(value);
+  if(page?.length)return parse(page);
   if(value?.format==='taobao-order-export'&&value.version===1&&Array.isArray(value.orders)){
    return parse(value.orders.map(o=>({
     tid:o?.id,created:o?.time,status:o?.status,payment:o?.paid,post_fee:o?.postFee,
@@ -311,5 +350,5 @@ const CargoTaobao=(()=>{
   if(!cards.length)return {rows:[],issues:['На странице нет видимых заказов Taobao. Открой раздел «已买到的宝贝» и дождись загрузки списка.']};
   return parse(cards.map(orderFrom))
  }
- return {scan,fromJSON}
+ return {scan,fromJSON,buyerOrders,orderKey:o=>o.tid}
 })();

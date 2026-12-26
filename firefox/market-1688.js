@@ -1,6 +1,6 @@
 'use strict';
-// Both inputs are local: a rendered buyer order list, or buyer API results
-// supplied by the user. Nothing here opens pages or requests order details.
+// The rendered list, site-loaded buyer data and selected files all pass
+// through the same payment and shipment checks. No requests for details.
 const Cargo1688=(()=>{
  const text=v=>typeof v==='string'?v.replace(/\s+/gu,' ').trim():Number.isFinite(v)?String(v):'';
  const list=v=>Array.isArray(v)?v:[];
@@ -18,8 +18,8 @@ const Cargo1688=(()=>{
   try{
    const u=new URL(url,'https://www.1688.com/');
    if(!/^(?:[a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||u.username||u.password||u.port||
-      !/^\/[\w./-]{3,511}$/.test(u.pathname)||/\.\.|\/\//.test(u.pathname))return '';
-   const path='https://'+u.hostname+u.pathname;
+      !/^\/(?:[\w./!-]|%21){3,511}$/.test(u.pathname)||/\.\.|\/\//.test(u.pathname))return '';
+   const path='https://'+u.hostname+u.pathname.replaceAll('!','%21');
    return path.length<=512?path:''
   }catch{return ''}
  }
@@ -46,6 +46,10 @@ const Cargo1688=(()=>{
  const normal=v=>text(v).replace(/[_\s]/g,'').toLowerCase();
  function phase(v){
   const s=normal(v);
+  if(/^(?:ожидаетотправки|ожидаетсяотправка|покупательоплатил|оплачено|заказоплачен)$/.test(s))return 'waiting';
+  if(/^(?:впути|отправлено|заказотправлен|ожидаетполучения)$/.test(s))return 'transit';
+  if(/^(?:получено|товарполучен|заказполучен|доставлено)$/.test(s))return 'signed';
+  if(/^(?:заказвыполнен|заказзавершен|заказзавершён|сделказавершена)$/.test(s))return 'completed';
   if(/^(?:waitsellersend|等待卖家发货|待发货|买家已付款|已付款|已支付)$/.test(s))return 'waiting';
   if(/^(?:waitbuyerreceive|等待买家收货|等待买家确认收货|卖家已发货|已发货|待收货|运输中|部分发货)$/.test(s))return 'transit';
   if(/^(?:confirmgoods|已收货|已签收|已妥投)$/.test(s))return 'signed';
@@ -65,7 +69,7 @@ const Cargo1688=(()=>{
   if(pay&&!['2','6','payerpaid','paysuccess','success'].includes(pay))return '';
   if((base.status&&!order)||((p.status||p.statusStr)&&!line)||['4','7'].includes(text(p.logisticsStatus)))return '';
   if(!pay&&['8','10'].includes(text(base.tradeType)))return '';
-  return line||order||(pay?'waiting':'')
+  return order==='completed'&&line==='signed'?order:line||order||(pay?'waiting':'')
  }
  function refIds(v){
   return (Array.isArray(v)?v:text(v).split(/[,，]/)).filter(x=>text(x)).map(id)
@@ -153,7 +157,8 @@ const Cargo1688=(()=>{
     const original=text(p.name),sku=list(p.skuInfos).map(a=>[text(a?.name),text(a?.value)].filter(Boolean).join(': ')).filter(Boolean).join(', ')||text(p.sku);
     const lineId=itemKey(p)||fallback(p,sku);
     const stage=paidStage(status,p,items.length===1),qty=quantity(p.quantity),cny=cents(p.itemAmount);
-    const reason=!stage?'оплата или итог возврата не подтверждены':
+    const unknown=[status.status,p.status||p.statusStr].find(v=>text(v)&&!phase(v));
+    const reason=!stage?'оплата или итог возврата не подтверждены'+(unknown?' (статус «'+text(unknown).slice(0,64)+'»)':''):
      !qty?'не удалось определить целое количество':
      !cny?'нет точной суммы позиции после скидок':
      !original||original.length>512||sku.length>512?'проверь название и вариант товара':'';
@@ -173,6 +178,47 @@ const Cargo1688=(()=>{
   }
   return {rows:[...unique.values()].filter(Boolean),issues:[...issues]}
  }
+ // The desktop list nests a JSON string inside its result. Its amounts
+ // are integer hundredths of a yuan, unlike the decimal TradeInfo format.
+ function buyerOrders(value){
+  if(value?.api!=='mtop.1688.trading.dataline.service')return null;
+  const raw=value.data?.data?.result;
+  let page;
+  try{page=typeof raw==='string'?JSON.parse(raw):raw}catch{return []}
+  if(page?.success!==true)return [];
+  const orders=[];
+  for(const order of list(page.data?.data)){
+   const idOfStr=numeric(order?.idStr)||numeric(order?.id);
+   if(!idOfStr)continue;
+   const entries=list(order.orderEntries),steps=list(order.newStepOrders);
+   const payments=list(order.orderExtension?.stepOrderList);
+   const total=text(order.sumPayment);
+   const paid=Number(order.gmtPayment)>0&&/^[1-9]\d{0,8}$/.test(total)&&steps.length===1&&
+    text(steps[0]?.paidFee)===total&&text(steps[0]?.payFee)===total&&
+    payments.length===1&&['2','6'].includes(text(payments[0]?.payStatus));
+   const baseInfo={idOfStr,createTime:text(order.gmtCreate),status:text(order.status),payStatus:paid?'2':'1'};
+   const productItems=[],logisticsItems=[];
+   // A multi-line list can show undiscounted prices. Do not copy the full
+   // order payment onto each line or invent a split for discounts or freight.
+   const reconciled=entries.length===1||entries.every(e=>/^\d{1,9}$/.test(text(e?.amount)))&&
+    entries.reduce((sum,e)=>sum+Number(e.amount),0)===Number(total)&&text(order.carriage)==='0';
+   for(const e of entries){
+    const line=numeric(e?.entryId),ext=e?.entryExtension;
+    if(!line){productItems.push(null);continue}
+    const amount=entries.length===1?total:e.amount;
+    const refund=ext?.refundComplaintDoing||ext?.afterSaleComplaintDoing||order.refundStatus||e.refundStatus;
+    productItems.push({subItemIDString:line,productID:numeric(e.sourceId),skuID:numeric(e.skuId),
+     name:text(e.productName),status:text(e.entryStatus),refundStatus:refund?'review':'',
+     quantity:text(e.quantity?.realAmountStr),productImgUrl:photo(e.mainSummImageUrl),
+     skuInfos:list(e.specInfo?.specItems).map(s=>({name:text(s?.specName),value:text(s?.specValue)})),
+     itemAmount:reconciled?(Number(amount)/100).toFixed(2):''});
+    const tracking=text(ext?.trackingNo);
+    if(tracking)logisticsItems.push({subItemIds:line,logisticsBillNo:tracking,status:text(ext.lgType)})
+   }
+   orders.push({baseInfo,productItems,logisticsItems})
+  }
+  return orders
+ }
  // Accept an individual TradeInfo, either buyer API wrapper, or a bundle
  // of orders plus getLogisticsInfos.buyerView results in the same file.
  function fromJSON(value){
@@ -181,6 +227,8 @@ const Cargo1688=(()=>{
    if(!v||typeof v!=='object'||depth>8)return;
    if(Array.isArray(v)){for(const part of v)read(part,depth+1);return}
    if(v.success===false){issues.add('В файле есть ответ 1688 с ошибкой.');return}
+   const page=buyerOrders(v);
+   if(page){for(const order of page)orders.push(order);return}
    if(v.baseInfo){orders.push(v);return}
    if(v.logisticsBillNo!=null){external.push(v);return}
    for(const k of ['result','orders','logisticsInfos','logistics'])if(v[k]!=null)read(v[k],depth+1)
@@ -222,7 +270,7 @@ const Cargo1688=(()=>{
   const values=s.replace(/[,，](?=\d{3}\b)/g,'').replace(/\s*\.\s*/g,'.').match(/\d+(?:\.\d+)?/g);
   return values?.length===1?cents(values[0]):0
  }
- const paidLabel=/(?:实付款?|实际支付|实付金额|已付金额)\s*[:：]?\s*[¥￥]?\s*([\d.,]+)/g;
+ const paidLabel=/(?:实付款?|实际支付|实付金额|已付金额|фактически оплачено|итого оплачено|сумма оплаты)\s*[:：]?\s*[¥￥]?\s*([\d.,]+)/gi;
  function paidAmount(s){
   const matches=[...s.matchAll(paidLabel)];
   return matches.length===1?amount(matches[0][1]):0
@@ -325,5 +373,5 @@ const Cargo1688=(()=>{
   if(!orders.length&&!issues.size)issues.add('На странице нет видимых заказов 1688. Открой список покупок и дождись загрузки.');
   return convert(orders,[],issues)
  }
- return {scan,fromJSON}
+ return {scan,fromJSON,buyerOrders,orderKey}
 })();
