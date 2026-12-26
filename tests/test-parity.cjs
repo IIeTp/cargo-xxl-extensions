@@ -22,7 +22,7 @@ async function checkShopPanels(browser,folder){
  const manifest=JSON.parse(fs.readFileSync(path.join(folder,'manifest.json')));
  for(const [market,url,html] of [
   ['taobao','https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
-   '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
+   '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><a href="//item.taobao.com/item.htm?id=9123" style="background-image:url(//img.alicdn.com/i/demo_!!900.png_200x200.jpg)"></a><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
   ['1688','https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html',
    '<div class="order-item" data-order-id="9577312345678901234"><time>2026-09-02 21:45</time><b class="order-status">待收货</b><div class="order-item-entry"><span class="product-name">衬衫</span><b class="quantity">2</b><span class="item-paid">￥9</span></div></div>']
  ]){
@@ -60,6 +60,7 @@ async function checkShopPanels(browser,folder){
   assert.equal(packet.rows.length,1);
   assert.equal(packet.rows[0].market,market);
   assert.equal(packet.rows[0].cny,market==='1688'?900:1950);
+  if(market==='taobao')assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png_200x200.jpg');
   assert.deepEqual(errors,[]);
   packets.push(packet);
   await p.close()
