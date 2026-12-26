@@ -110,3 +110,38 @@ assert.equal(scan(wrap(paidLines).replace('待收货','待付款')).rows.length,
 assert.equal(scan('<div style="display:none">'+wrap(paidLines)+'</div>').rows.length,0);
 assert.equal(scan(wrap(itemHTML('重复','￥1')+itemHTML('重复','￥1'))).rows.length,0);
 console.log('1688 buyer order adapter checks passed');
+
+// A translated list still represents a paid order. Use the complete payment,
+// not the displayed product price when the buyer paid domestic shipping.
+const ru=wrap(itemHTML('Блок')+'<span class="total-price">￥14.50</span>')
+ .replace('待收货','Заказ выполнен').replace('Блок</span>', 'Блок</span><span class="entry-status">Получено</span>');
+assert.deepEqual(scan(ru).rows.map(r=>[r.stage,r.cny]),[['completed',1450]]);
+for(const label of ['Не оплачено','Ожидает оплаты','Возврат в обработке','Заказ выполнен не полностью']){
+ assert.equal(scan(ru.replace('Заказ выполнен',label)).rows.length,0)
+}
+const webLine={entryId:first,entryStatus:'success',entryStatusLabel:'Получено',sourceId:'1246789',skuId:'1002',
+ productName:'Блок',specInfo:{specItems:[{specName:'Цвет',specValue:'Белый'}]},quantity:{realAmountStr:'2'},
+ mainSummImageUrl:'http://cbu01.alicdn.com/img/ibank/O1CNdemo_!!900-0-cib.jpg',
+ amount:'1100',entryExtension:{trackingNo:'YT12345678',lgType:'SIGN',refundComplaintDoing:false}};
+const webOrder={idStr:orderId,gmtCreate:'2026-09-02 21:45:37',status:'success',statusLabel:'Заказ выполнен',
+ gmtPayment:1788385600000,sumPayment:'1450',carriage:'400',sumProductPayment:'1100',
+ orderEntries:[webLine],newStepOrders:[{paidFee:'1450',payFee:'1450',stepStatus:'success'}],
+ buyerInfo:{name:'not-in-output'},orderExtension:{stepOrderList:[{payStatus:6}]}};
+const webResponse=orders=>({api:'mtop.1688.trading.dataline.service',data:{data:{
+ result:JSON.stringify({success:true,data:{data:orders,pageSize:10,total:orders.length}})}}});
+const actual=fromJSON(webResponse([webOrder]));
+assert.deepEqual(actual.issues,[]);
+assert.deepEqual(actual.rows,[{orderId,lineId:first,date:'2026-09-02 21:45:37',original:'Блок',sku:'Цвет: Белый',
+ qty:2,cny:1450,paid:true,goodsId:'1246789',skuId:'1002',path:'https://cbu01.alicdn.com/img/ibank/O1CNdemo_%21%21900-0-cib.jpg',
+ stage:'completed',tracking:'YT12345678',carrier:''}]);
+for(const patch of [{status:'waitbuyerpay'},{status:'cancel'},{gmtPayment:null},{sumPayment:'1449'},
+ {newStepOrders:[{paidFee:'1000',payFee:'1450'}]},{orderExtension:{stepOrderList:[{payStatus:1}]}},
+ {orderEntries:[{...webLine,entryExtension:{refundComplaintDoing:true}}]},
+ {orderEntries:[{...webLine,entryStatus:'cancel'}]},
+ {orderEntries:[webLine,{...webLine,entryId:second}]}]){
+ const bad=fromJSON(webResponse([{...webOrder,...patch}]));
+ assert.equal(bad.rows.length,0);
+ assert.ok(bad.issues.length)
+}
+const unmatched=scan(ru.replace('Заказ выполнен','Новый статус'));
+assert.ok(unmatched.issues[0].includes('Новый статус'));
