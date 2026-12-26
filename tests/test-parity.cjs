@@ -212,10 +212,36 @@ async function checkShopPanels(browser,folder){
  }
  return packets
 }
+async function checkShopTiles(browser,folder){
+ const p=await browser.newPage({viewport:{width:352,height:480},locale:'ru-RU'});
+ const errors=[];
+ p.on('pageerror',e=>errors.push(e.message));
+ await p.addInitScript(()=>{
+  const stub={
+   storage:{local:{get:async()=>({})}},
+   permissions:{contains:async()=>false},
+   tabs:{query:async()=>[{id:20,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm'}]}
+  };
+  window.browser=stub
+ });
+ await p.goto(require('node:url').pathToFileURL(path.join(folder,'popup.html')).href);
+ await p.locator('[data-market="taobao"][data-open="true"]').waitFor({timeout:4000});
+ const sizes=await p.evaluate(async()=>{
+  await document.fonts.ready;
+  const tiles=[...document.querySelectorAll('[data-market]')];
+  await Promise.all(tiles.map(t=>t.querySelector('img').decode()));
+  return tiles.map(t=>[t.offsetTop,t.offsetHeight,t.scrollWidth<=t.clientWidth])
+ });
+ assert.equal(sizes.length,3);
+ assert.ok(sizes.every(([top,height,fits])=>top===sizes[0][0]&&height===100&&fits));
+ assert.deepEqual(errors,[]);
+ await p.close()
+}
 async function compare(engine,folder){
  const b=await engine.launch(engine===chromium?{channel:'chromium'}:{});
  const errors=[],geometry={},states={};
  try{
+  await checkShopTiles(b,folder);
   const p=await b.newPage({locale:'ru-RU',timezoneId:'Europe/Minsk'});
   p.setDefaultTimeout(4500);
   p.on('pageerror',e=>errors.push(e.message));

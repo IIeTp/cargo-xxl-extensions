@@ -15,7 +15,9 @@
 | Google Chrome на Windows и macOS, Chromium, Edge | [CargoXXL-Chromium.zip](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Chromium.zip) | [Из папки, с ручным обновлением](INSTALL.md#google-chrome) |
 | Google Chrome на Linux | [CargoXXL-Chrome-Linux.crx](https://github.com/IIeTp/cargo-xxl-extensions/releases/latest/download/CargoXXL-Chrome-Linux.crx) | [Из CRX, с проверкой обновлений на GitHub](INSTALL.md#установка-из-crx-на-linux) |
 
-После установки [подключите свой сервер и откройте заказы Pinduoduo](INSTALL.md#первое-подключение).
+После установки [подключите свой сервер и выберите магазин](INSTALL.md#первое-подключение). Точка на плитке магазина отмечает открытый в этом окне список заказов.
+
+Значки [Pinduoduo](https://apps.apple.com/cn/app/id1044283059), [Taobao](https://img.alicdn.com/tps/i3/T1OjaVFl4dXXa.JOZB-114-114.png) и [1688](https://apps.apple.com/cn/app/id507097717) хранятся в самом расширении. При открытии меню браузер не запрашивает значки у магазинов.
 
 ## Если покупки не попали в список
 

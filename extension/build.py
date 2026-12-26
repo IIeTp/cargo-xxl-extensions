@@ -12,7 +12,7 @@ OUT = ROOT / 'build' / 'extensions'
 FILES = """
     manifest.json background.js server.js taobao-logistics.js deliver.js orders-page.js extract.js
     market.js market-page.js market-pages.js market-1688.js market-taobao.js panel.js panel-style.js popup.html popup.js settings.html settings.js menu.css
-    theme.css parcel.svg toolbar.svg AdwaitaSans-UI.woff2 AdwaitaSans-LICENSE
+    theme.css parcel.svg toolbar.svg pinduoduo.webp taobao.png 1688.webp AdwaitaSans-UI.woff2 AdwaitaSans-LICENSE
     LICENSE-pdd-status.txt
 """.split()
 
