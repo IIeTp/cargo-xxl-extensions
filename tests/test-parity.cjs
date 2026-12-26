@@ -22,9 +22,15 @@ async function checkOrderRow(section,width){
    const r=el.getBoundingClientRect();
    return [r.x,r.y,r.width,r.height].map(Math.round)
   };
-  const panel=label.closest('section');
+  const panel=label.closest('section'),photo=label.querySelector('.thumbnail');
+  const bounds=()=>[label,...label.querySelectorAll('.line,.variant,.track,.meta')].map(rect);
+  const portrait=bounds();
+  // Compare the same content against the previous square slot at this viewport.
+  photo.style.cssText='width:var(--photo);height:var(--photo);margin:0';
+  const square=bounds();
+  photo.removeAttribute('style');
   return {
-   image:rect(label.querySelector('.thumbnail')),
+   image:rect(photo),portrait,square,
    box:rect(label.querySelector('input')),
    row:rect(label),summary:rect(panel.querySelector('.summary')),
    button:rect(panel.querySelector('button.primary')),
@@ -33,7 +39,8 @@ async function checkOrderRow(section,width){
  });
  const before=await layout();
  const [x,y,w,h]=before.image,[left,top,bw,bh]=before.box;
- assert.ok(w===h&&w>=(width<=515?80:100),'large square product photo');
+ assert.deepEqual(before.portrait,before.square,'cover must not move the row or its text');
+ assert.ok(4*w===3*h&&h>=(width<=515?88:120),'portrait cover at '+width);
  assert.ok(left>=x&&top>=y&&left+bw<=x+w&&top+bh<=y+h,'checkbox within photo');
  assert.equal(before.overflow,0,'items fit at '+width);
  const selected=await row.locator('input').isChecked();
@@ -58,6 +65,8 @@ async function checkShopPanels(browser,folder){
   p.setDefaultTimeout(5000);
   p.on('pageerror',err=>errors.push(err.message));
   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><body>'+html}):r.abort());
+  await p.route('https://img.alicdn.com/**',r=>r.fulfill({contentType:'image/svg+xml',
+   body:'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120"/></svg>'}));
   const main=manifest.content_scripts.find(c=>c.world==='MAIN'&&c.matches.some(m=>url.startsWith(m.slice(0,-1))));
   await p.addInitScript({content:main.js.map(s=>fs.readFileSync(path.join(folder,s),'utf8')).join('\n')});
   await p.goto(url);
@@ -111,6 +120,14 @@ async function checkShopPanels(browser,folder){
   const section=p.locator('section'),button=name=>section.getByRole('button',{name,exact:true});
   await button('Cargo XXL').click();
   await section.locator('.items label').waitFor();
+  if(market==='taobao'){
+   const fit=await section.locator('.thumbnail img').evaluate(async img=>{
+    await img.decode();
+    const box=img.parentElement,css=getComputedStyle(img);
+    return [css.objectFit,css.objectPosition,img.width===box.clientWidth,img.height===box.clientHeight]
+   });
+   assert.deepEqual(fit,['cover','50% 50%',true,true],'center-crop wide photos without stretching')
+  }
   assert.equal(await section.getByText(/^Аккаунт (1688|Taobao)/).count(),0);
   assert.equal(await button('Применить').count(),0);
   for(const [width,height] of widths){

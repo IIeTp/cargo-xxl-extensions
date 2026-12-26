@@ -106,15 +106,17 @@ button.more:hover:enabled{background:var(--tint-hover);border-color:transparent}
 .items label:has(:checked){background:color-mix(in srgb,var(--tint) 36%,var(--surface))}
 .items label:not(:has(:checked,.unavailable)):hover{background:var(--soft)}
 .items label:has(:disabled){cursor:default}
+/* Use the row padding for the portrait cover, keeping its grid contribution unchanged. */
 .thumbnail{
- grid-area:1/1;width:var(--photo);height:var(--photo);justify-content:center;overflow:hidden;
- border-radius:14px;background:var(--soft);color:var(--muted)
+ grid-area:1/1;justify-self:center;position:relative;overflow:hidden;justify-content:center;
+ aspect-ratio:3/4;height:calc(var(--photo) + 16px);margin-block:-8px;
+ border-radius:16px;background:var(--soft);color:var(--muted)
 }
 .thumbnail .glyph{width:26px;height:26px}
-.thumbnail img{display:block;width:100%;height:100%;object-fit:contain;background:var(--surface)}
+.thumbnail img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .items input{
  grid-area:1/1;z-index:1;appearance:none;display:grid;place-items:center;
- width:22px;height:22px;margin:6px;border:1px solid var(--border);border-radius:7px;
+ width:22px;height:22px;margin:1px 0 0 15px;border:1px solid var(--border);border-radius:8px;
  background:var(--surface);box-shadow:0 1px 4px #29140124;cursor:inherit
 }
 .items input:checked{background:var(--accent);border-color:white}
@@ -190,6 +192,7 @@ progress::-webkit-progress-value{background:var(--accent)}
  .bar:has(> :nth-child(4)) strong{width:100%}
  .items label{row-gap:5px;contain-intrinsic-block-size:auto 144px}
  .items input,.thumbnail{grid-row:1/3}
+ .thumbnail{height:calc(var(--photo) + 8px);margin-bottom:0}
  .info{display:contents}
  .info .line{flex-direction:column-reverse;align-self:end;gap:3px}
  .info .line,.variant{grid-column:2;min-width:0}
@@ -203,7 +206,7 @@ progress::-webkit-progress-value{background:var(--accent)}
  .bar button{font-size:12px;padding-inline:5px}
  .bar strong{font-size:13px}
  .items label{--photo:80px;column-gap:10px}
- .items input{margin:5px;width:20px;height:20px}
+ .items input{width:20px;height:20px}
  .secondary-actions{grid-template-columns:1fr}
 }
 @media(max-height:740px){
