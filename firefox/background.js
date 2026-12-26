@@ -27,7 +27,7 @@ async function planFor(origin){
  }
  return {origin,unavailable}
 }
-const intentKey=id=>'refresh-'+id,openKey=id=>'open-'+id;
+const intentKey=id=>'refresh-'+id;
 async function lookupParcel(message,sender){
  if(sender.frameId!==0||!sender.tab||cargoShop(new URL(sender.url))!=='taobao'||
     typeof message.orderId!=='string'||!/^[1-9]\d{5,31}$/.test(message.orderId))return;
@@ -48,8 +48,8 @@ async function handle(message,sender){
   // Install the one-shot intent in the same queue as the new tab's first read.
   const market=message.market||'pdd';
   if(!Object.hasOwn(CargoShops,market))return;
-  const target=await ext.tabs.create({url:CargoShops[market]});
-  await memory.set({[openKey(target.id)]:Date.now()});
+  const target=await ext.tabs.create({url:CargoShops[market],active:true});
+  await rememberOpen(target.id);
   return true
  }
  if(!sender.tab||sender.frameId!==0)return;

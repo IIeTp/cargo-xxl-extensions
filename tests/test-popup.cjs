@@ -26,13 +26,6 @@ const lists={
   });
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
   const menu=new URL('popup.html',worker.url()).href;
-  await worker.evaluate(()=>{
-   globalThis.trace=[];
-   chrome.runtime.onMessage.addListener((m,sender)=>{
-    if(m.type==='open-orders')trace.push({market:m.market,fromPopup:sender.url===chrome.runtime.getURL('popup.html')})
-   });
-   chrome.tabs.onCreated.addListener(tab=>trace.push({created:tab.id,active:tab.active}))
-  });
   async function click(shop,existing){
    const page=await ctx.newPage();
    await page.goto(menu);
@@ -42,7 +35,6 @@ const lists={
    if(!page.isClosed())await page.waitForEvent('close',{timeout:3500}).catch(()=>{});
    if(!page.isClosed())assert.fail(shop+' did not navigate: '+await page.locator('#error').textContent());
    const target=await next;
-   console.log('Icon',shop,await worker.evaluate(()=>trace.splice(0)),ctx.pages().map(p=>p.url()));
    assert.ok(target,shop+' closed the menu without opening orders');
    await target.waitForURL(lists[shop]);
    const active=await worker.evaluate(async()=> (await chrome.tabs.query({active:true,currentWindow:true}))[0]?.url);

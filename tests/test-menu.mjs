@@ -15,7 +15,7 @@ const local='http://127.0.0.1:8777',remote='https://cargo.example:8443';
 let server,queries=0,tabs=[],mode='ok',grants=true,receiver;
 const events=[],requests=[],origins=new Set(['http://127.0.0.1/*']);
 const browser={
- runtime:{sendMessage:async m=>events.push(m.type+' '+m.market),getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings')},
+ runtime:{sendMessage:async m=>{events.push(m.type+' '+m.market);return true},getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings')},
  tabs:{
   query:async filter=>{
    assert.equal(filter.currentWindow,true);queries++;
@@ -24,7 +24,7 @@ const browser={
   },
   create:async options=>events.push(options.url),
   update:async(id,options)=>events.push('activate '+id+' '+options.active),
-  sendMessage:async(id,message)=>events.push(message.type+' '+id)
+  sendMessage:async(id,message)=>{events.push(message.type+' '+id);return true}
  },
  storage:{local:{get:async()=>({server}),set:async value=>{assert.deepEqual(Object.keys(value),['server']);server=value.server}}},
  permissions:{
@@ -96,6 +96,22 @@ await p('ordersTaobao').onclick();await p('orders1688').onclick();
 assert.deepEqual(events.splice(0),['open 13','open 14','activate 14 true']);
 tabs=[];
 await p('orders1688').onclick();assert.equal(events.pop(),'open-orders 1688');
+const send=browser.runtime.sendMessage,create=browser.tabs.create;
+browser.runtime.sendMessage=async()=>{throw Error('Receiver unavailable')};
+tabs=[{id:16,url:'https://buyertrade.taobao.com/trade/itemlist/other.htm'}];
+await p('ordersTaobao').onclick();
+assert.deepEqual(events.splice(0),['https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm']);
+browser.runtime.sendMessage=async()=>undefined;
+await p('orders1688').onclick();
+assert.deepEqual(events.splice(0),['https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html']);
+browser.tabs.create=async()=>{throw Error('Navigation unavailable')};
+await p('orders').onclick();
+assert.equal(p('error').hidden,false);
+assert.equal(p('orders').disabled,false);
+browser.tabs.create=create;
+browser.runtime.sendMessage=send;
+tabs=[];
+console.log('PASS: rejected and missing replies, other Taobao pages and retryable navigation failure.');
 mode='offline';await p('refresh').onclick();
 assert.equal(p('state').dataset.status,'error');assert.equal(events.length,0);
 console.log('PASS: toolbar opens a menu without navigation, actions, tab reuse and server status.');
