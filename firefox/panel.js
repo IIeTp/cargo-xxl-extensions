@@ -283,7 +283,7 @@
    pic.onerror=()=>{pic.onerror=fallback;pic.src=path};
    pic.src=path+'_200x200.jpg'
   }else{
-   pic.onerror=fallback;pic.src=market?path:'https://img.pddpic.com/'+path+'?imageMogr2/thumbnail/96x'
+   pic.onerror=fallback;pic.src=market?path:'https://img.pddpic.com/'+path+'?imageMogr2/thumbnail/200x'
   }
   photo.append(pic);return photo
  }
@@ -570,30 +570,39 @@
   }
   render()
  }
+ function deliveryLine(row){
+  const line=node('small','','track');
+  const stage=node('span',stageLabel[row.stage]||'Нет статуса','stage '+row.stage);
+  stage.prepend(icon(({signed:'done',waiting:'clock',completed:'parcel',refunded:'back'})[row.stage]||'truck'));
+  line.append(stage);
+  const tracks=row.parcels?.map(p=>p.tracking+' × '+p.qty).join(' · ')||row.tracking;
+  if(tracks){
+   if(market&&row.carrier)line.append(node('span',row.carrier,'carrier'));
+   line.append(node('span',tracks,'tracking'));
+   line.title=[row.carrier,tracks].filter(Boolean).join(' · ')
+  }else if(row.stage!=='waiting'&&row.stage!=='refunded')line.append(node('span','Без трека','no-track'));
+  return line
+ }
  function orderRow({item,ready,reason,id,day}){
   const check=node('input');check.type='checkbox';check.disabled=!ready;
   const row=node('label'),body=node('span','','info'),line=node('span','','line');
-  const name=node('strong',item.original||'Заказ Pinduoduo');
+  const name=node('strong',item.original||'Заказ '+shopName);
   name.title=name.textContent;
   line.append(name,node('b',item.cny?price(item.cny):'—'));body.append(line);
   if(ready){
-   const variant=node('small',item.qty+' шт.'+(item.sku?' · '+item.sku:''),'variant');
+   const qty=item.qty+' шт.';
+   const parts=item.qty>1?[qty,item.sku]:[item.sku,qty];
+   const variant=node('small',parts.filter(Boolean).join(' · '),'variant');
    variant.title=variant.textContent;
    const meta=node('small','','meta'),day=node('time',dayLabel(ready.date.slice(0,10)));
    day.dateTime=ready.date.slice(0,10);
    meta.append(day,node('span','№ '+(ready.orderId||ready.id)));
-   const track=node('small','','track');
-   const stage=node('span',stageLabel[ready.stage]||'Нет статуса','stage '+ready.stage);
-   stage.prepend(icon(({signed:'done',waiting:'clock',completed:'parcel',refunded:'back'})[ready.stage]||'truck'));
-   const tracks=ready.parcels?.map(p=>p.tracking+' × '+p.qty).join(' · ')||ready.tracking;
-   track.append(stage,node('span',tracks||'Без трека',tracks?'':'no-track'));
-   if(tracks){
-    track.title=[ready.carrier,tracks].filter(Boolean).join(' · ');
-    if(market&&ready.carrier)body.append(node('small',ready.carrier))
+   if(!requested&&plan?.known&&!relevant(ready)){
+    const saved=node('span','В базе','saved');
+    saved.title='Уже в Cargo XXL. Для повторной передачи отметь вручную.';
+    meta.append(saved)
    }
-   body.append(variant,meta,track)
-   if(!requested&&plan?.known&&!relevant(ready))
-    body.append(node('small','Уже в Cargo XXL. Для повторной передачи отметь вручную.'));
+   body.append(variant,deliveryLine(ready),meta)
   }else{
    const meta=node('small',(day?dayLabel(day):'Без даты')+' · '+(id?'№ '+id:'Без номера'),'meta');
    body.append(meta,node('small',reason,'unavailable'))

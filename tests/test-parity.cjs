@@ -15,6 +15,34 @@ for(const key of ['version','permissions','host_permissions','optional_host_perm
  assert.deepEqual(manifests[0][key],manifests[1][key],key)
 }
 const widths=[[320,640],[390,840],[768,800],[1024,840],[1440,980]];
+async function checkOrderRow(section,width){
+ const row=section.locator('.items label').first();
+ const layout=()=>row.evaluate(label=>{
+  const rect=el=>{
+   const r=el.getBoundingClientRect();
+   return [r.x,r.y,r.width,r.height].map(Math.round)
+  };
+  const panel=label.closest('section');
+  return {
+   image:rect(label.querySelector('.thumbnail')),
+   box:rect(label.querySelector('input')),
+   row:rect(label),summary:rect(panel.querySelector('.summary')),
+   button:rect(panel.querySelector('button.primary')),
+   overflow:label.scrollWidth-label.clientWidth
+  }
+ });
+ const before=await layout();
+ const [x,y,w,h]=before.image,[left,top,bw,bh]=before.box;
+ assert.ok(w===h&&w>=(width<=515?80:100),'large square product photo');
+ assert.ok(left>=x&&top>=y&&left+bw<=x+w&&top+bh<=y+h,'checkbox within photo');
+ assert.equal(before.overflow,0,'items fit at '+width);
+ const selected=await row.locator('input').isChecked();
+ await row.locator('.thumbnail').click();
+ assert.equal(await row.locator('input').isChecked(),!selected,'click photo');
+ assert.deepEqual(await layout(),before,'selection must not resize the row, summary or action');
+ await row.locator('.info strong').click();
+ assert.equal(await row.locator('input').isChecked(),selected,'click title');
+}
 // Run the packaged adapters on isolated buyer-page fixtures in secure contexts.
 // No marketplace traffic, extensions, login or API keys are needed.
 async function checkShopPanels(browser,folder){
@@ -86,7 +114,8 @@ async function checkShopPanels(browser,folder){
   for(const [width,height] of widths){
    await p.setViewportSize({width,height});
    const extra=await section.evaluate(s=>s.scrollWidth-s.clientWidth);
-   assert.ok(extra<=1,market+' '+width+' horizontal overflow '+extra)
+   assert.ok(extra<=1,market+' '+width+' horizontal overflow '+extra);
+   if(height>=800)await checkOrderRow(section,width)
   }
   if(market==='taobao'){
    assert.equal(await p.evaluate(()=>window.lookups),0);
@@ -294,6 +323,7 @@ async function compare(engine,folder){
   for(const [width,height] of widths){
    await p.setViewportSize({width,height});
    await snapshot('orders-'+width)
+   await checkOrderRow(section,width)
   }
   const from=section.getByLabel('Дата с',{exact:true}),to=section.getByLabel('Дата по',{exact:true});
   await from.fill('31.11.2026');
