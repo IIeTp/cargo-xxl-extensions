@@ -14,7 +14,11 @@ for(const file of fs.readdirSync(roots[0]).filter(f=>f!=='manifest.json')){
 for(const key of ['version','permissions','host_permissions','optional_host_permissions','content_scripts','options_ui']){
  assert.deepEqual(manifests[0][key],manifests[1][key],key)
 }
-const widths=[[320,640],[390,840],[768,800],[1024,840],[1440,980]];
+const widths=[[320,640],[390,844],[480,840],[768,800],[1024,840],[1440,900]];
+const photoResponse=(width,height)=>({
+ contentType:'image/svg+xml',headers:{'Cache-Control':'no-store'},
+ body:'<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'"><rect width="100%" height="100%"/></svg>'
+});
 async function checkOrderRow(section,width){
  const row=section.locator('.items label').first();
  const layout=()=>row.evaluate(label=>{
@@ -22,15 +26,10 @@ async function checkOrderRow(section,width){
    const r=el.getBoundingClientRect();
    return [r.x,r.y,r.width,r.height].map(Math.round)
   };
-  const panel=label.closest('section'),photo=label.querySelector('.thumbnail');
-  const bounds=()=>[label,...label.querySelectorAll('.line,.variant,.track,.meta')].map(rect);
-  const portrait=bounds();
-  // Compare the same content against the previous square slot at this viewport.
-  photo.style.cssText='width:var(--photo);height:var(--photo);margin:0';
-  const square=bounds();
-  photo.removeAttribute('style');
+  const panel=label.closest('section');
   return {
-   image:rect(photo),portrait,square,
+   slot:rect(label.querySelector('.thumbnail')),
+   details:[...label.querySelectorAll('.line,.variant,.track,.meta')].map(rect),
    box:rect(label.querySelector('input')),
    row:rect(label),summary:rect(panel.querySelector('.summary')),
    button:rect(panel.querySelector('button.primary')),
@@ -38,10 +37,43 @@ async function checkOrderRow(section,width){
   }
  });
  const before=await layout();
- const [x,y,w,h]=before.image,[left,top,bw,bh]=before.box;
- assert.deepEqual(before.portrait,before.square,'cover must not move the row or its text');
- assert.ok(4*w===3*h&&h>=(width<=515?88:120),'portrait cover at '+width);
- assert.ok(left>=x&&top>=y&&left+bw<=x+w&&top+bh<=y+h,'checkbox within photo');
+ const [x,y,w,h]=before.slot,[left,top,bw,bh]=before.box;
+ const size=width<=380?80:width<=515?92:104;
+ assert.deepEqual([w,h],[size,size+(width<=445?8:16)],'reserved photo area at '+width);
+ assert.ok(left>=x&&top>=y&&left+bw<=x+w&&top+bh<=y+h,'checkbox within slot');
+ const img=row.locator('.thumbnail img');
+ const checkFit=async()=>img.evaluate(async pic=>{
+  await pic.decode();
+  const frame=pic.parentElement.getBoundingClientRect(),r=pic.getBoundingClientRect();
+  const scale=Math.min(frame.width/pic.naturalWidth,frame.height/pic.naturalHeight);
+  return {
+   fit:getComputedStyle(pic).objectFit,
+   actual:[r.width,r.height].map(Math.round),
+   expected:[pic.naturalWidth*scale,pic.naturalHeight*scale].map(Math.round),
+   centered:Math.abs(r.left+r.right-frame.left-frame.right)<1&&Math.abs(r.top+r.bottom-frame.top-frame.bottom)<1
+  }
+ });
+ const fit=await checkFit();
+ assert.equal(fit.fit,'contain');
+ assert.deepEqual(fit.actual,fit.expected,'original photo ratio at '+width);
+ assert.ok(fit.centered,'center photo at '+width);
+ // Hold the response until we have measured the row with its image still pending.
+ if(width===390||width===1440){
+  const url='https://images.example.test/delayed-'+width+'.svg';
+  const page=section.page(),gate=Promise.withResolvers();
+  await page.route(url,async route=>{await gate.promise;await route.fulfill(photoResponse(180,320))},{times:1});
+  const started=page.waitForRequest(url);
+  const src=await img.evaluate((pic,url)=>{
+   const old=pic.src;pic.removeAttribute('src');pic.src=url;return old
+  },url);
+  await started;
+  assert.deepEqual(await layout(),before,'loading must not shift content');
+  gate.resolve();
+  const tall=await checkFit();
+  assert.deepEqual(tall.actual,tall.expected,'late portrait at '+width);
+  assert.deepEqual(await layout(),before,'late photo must not shift content');
+  await img.evaluate(async(pic,src)=>{pic.src=src;await pic.decode()},src)
+ }
  assert.equal(before.overflow,0,'items fit at '+width);
  const selected=await row.locator('input').isChecked();
  await row.locator('.thumbnail').click();
@@ -65,8 +97,8 @@ async function checkShopPanels(browser,folder){
   p.setDefaultTimeout(5000);
   p.on('pageerror',err=>errors.push(err.message));
   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><body>'+html}):r.abort());
-  await p.route('https://img.alicdn.com/**',r=>r.fulfill({contentType:'image/svg+xml',
-   body:'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120"/></svg>'}));
+  await p.route('https://img.alicdn.com/**',r=>r.fulfill(photoResponse(240,120)));
+  await p.route('https://cbu01.alicdn.com/**',r=>r.fulfill(photoResponse(150,200)));
   const main=manifest.content_scripts.find(c=>c.world==='MAIN'&&c.matches.some(m=>url.startsWith(m.slice(0,-1))));
   await p.addInitScript({content:main.js.map(s=>fs.readFileSync(path.join(folder,s),'utf8')).join('\n')});
   await p.goto(url);
@@ -78,7 +110,8 @@ async function checkShopPanels(browser,folder){
    const order={idStr:id,gmtCreate:'2026-09-02 21:45:31',status:'waitbuyerreceive',
     gmtPayment:1234567890,sumPayment:'900',newStepOrders:[{paidFee:'900',payFee:'900'}],
     orderExtension:{stepOrderList:[{payStatus:2}]},orderEntries:[{entryId:id,entryStatus:'waitbuyerreceive',
-     productName:'衬衫',quantity:{realAmountStr:'2'},entryExtension:{trackingNo:'YT12345678'}}]};
+     productName:'衬衫',quantity:{realAmountStr:'2'},mainSummImageUrl:'https://cbu01.alicdn.com/img/demo.jpg',
+     entryExtension:{trackingNo:'YT12345678'}}]};
    const result=JSON.stringify({success:true,data:{data:[order]}});
    await p.route(endpoint,r=>r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{api,data:{data:{result}}}}));
    await p.evaluate(url=>new Promise((resolve,reject)=>{
@@ -120,14 +153,6 @@ async function checkShopPanels(browser,folder){
   const section=p.locator('section'),button=name=>section.getByRole('button',{name,exact:true});
   await button('Cargo XXL').click();
   await section.locator('.items label').waitFor();
-  if(market==='taobao'){
-   const fit=await section.locator('.thumbnail img').evaluate(async img=>{
-    await img.decode();
-    const box=img.parentElement,css=getComputedStyle(img);
-    return [css.objectFit,css.objectPosition,img.width===box.clientWidth,img.height===box.clientHeight]
-   });
-   assert.deepEqual(fit,['cover','50% 50%',true,true],'center-crop wide photos without stretching')
-  }
   assert.equal(await section.getByText(/^Аккаунт (1688|Taobao)/).count(),0);
   assert.equal(await button('Применить').count(),0);
   for(const [width,height] of widths){
@@ -294,6 +319,7 @@ async function compare(engine,folder){
   p.setDefaultTimeout(4500);
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',r=>r.abort());
+  await p.route('https://img.pddpic.com/**',r=>r.fulfill(photoResponse(200,200)));
   const {scripts,...data}=page(folder,180);
   await p.evaluate(fixture,data);
   await p.evaluate(()=>{
@@ -417,7 +443,7 @@ async function compare(engine,folder){
   assert.deepEqual(errors,[]);
   console.log('PASS',engine.name(),b.version(),'dates, keyboard, 180 orders, pagination, refresh, draft and JSON');
   const shops=await checkShopPanels(b,folder);
-  console.log('PASS',engine.name(),'Taobao and 1688 purchase panel, five sizes and downloaded packets');
+  console.log('PASS',engine.name(),'Taobao and 1688 panels, original image ratios, stable rows and downloaded packets');
   return {states,geometry,rows,shops}
  }finally{await b.close()}
 }

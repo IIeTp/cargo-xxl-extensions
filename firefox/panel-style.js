@@ -147,17 +147,19 @@ button.more:hover:enabled{background:var(--tint-hover);border-color:transparent}
 .items label:has(:checked){background:color-mix(in srgb,var(--tint) 36%,var(--surface))}
 .items label:not(:has(:checked,.unavailable)):hover{background:var(--soft)}
 .items label:has(:disabled){cursor:default}
-/* Use the row padding for the portrait cover, keeping its grid contribution unchanged. */
+/* Reserve the same row for every photo, even before its dimensions are known. */
 .thumbnail{
- grid-area:1/1;justify-self:center;position:relative;overflow:hidden;justify-content:center;
- aspect-ratio:3/4;height:calc(var(--photo) + 16px);margin-block:-8px;
- border-radius:16px;background:var(--soft);color:var(--muted)
+ grid-area:1/1;width:var(--photo);height:calc(var(--photo) + 16px);margin-block:-8px;
+ justify-content:center;color:var(--muted)
 }
+.thumbnail:has(.glyph){background:var(--soft);border-radius:16px}
 .thumbnail .glyph{width:26px;height:26px}
-.thumbnail img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.thumbnail img{
+ display:block;flex:none;max-width:100%;max-height:100%;object-fit:contain;border-radius:16px
+}
 .items input{
  grid-area:1/1;z-index:1;appearance:none;display:grid;place-items:center;
- width:22px;height:22px;margin:1px 0 0 15px;border:1px solid var(--border);border-radius:8px;
+ width:22px;height:22px;margin:4px 0 0 12px;border:1px solid var(--border);border-radius:8px;
  background:var(--surface);box-shadow:0 1px 4px #29140124;cursor:inherit
 }
 .items input:checked{background:var(--accent);border-color:white}
