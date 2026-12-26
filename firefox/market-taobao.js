@@ -354,7 +354,7 @@ const CargoTaobao=(()=>{
   if(!cards.length)return {rows:[],issues:['На странице нет видимых заказов Taobao. Открой раздел «已买到的宝贝» и дождись загрузки списка.']};
   const orders=cards.map(orderFrom),recent=lookup?.(orders.map(o=>o.tid));
   const previous=new Map();
-  const result=parse(orders.map(order=>{
+  const resolved=orders.map(order=>{
    const latest=recent?.get(order.tid);
    if(!latest||unpaid.test(order.status)||!order.orders.length)return order;
    const lines=list(latest.orders,'order'),combine_logistics_details=[];
@@ -376,7 +376,18 @@ const CargoTaobao=(()=>{
     }
    }
    return {...latest,combine_logistics_details,sid:order.sid,logistics_company:order.logistics_company}
-  }));
+  });
+  const result=parse(resolved);
+  // The detail API links a parcel to the parent order only. Check the
+  // complete order before any date filters, selection or rejected lines.
+  const eligible=new Set();
+  for(const order of resolved){
+   const lines=list(order.orders,'order');
+   if(lines.length!==1||!lines[0]||qty(lines[0].num)!==1||order.sid||lines[0].invoice_no||
+      order.combine_logistics_details?.length||partial.test(order.status)||order.is_part_consign)continue;
+   if(doc.getElementById('shopOrderContainer_'+order.tid))eligible.add(order.tid)
+  }
+  result.trackable=eligible;
   for(const row of result.rows){
    const legacy=previous.get(row.orderId+'/'+row.lineId);
    if(legacy)row.previousLineId=legacy

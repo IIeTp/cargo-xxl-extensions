@@ -22,7 +22,7 @@ async function checkShopPanels(browser,folder){
  const manifest=JSON.parse(fs.readFileSync(path.join(folder,'manifest.json')));
  for(const [market,url,html] of [
   ['taobao','https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
-   '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><a href="//item.taobao.com/item.htm?id=9123" style="background-image:url(//img.alicdn.com/i/demo_!!900.png_200x200.jpg)"></a><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
+   '<div class="js-order-container" id="shopOrderContainer_12345678998765432109">订单编号：12345678998765432109 2026年3月9日 待收货<div class="order-item"><a href="//item.taobao.com/item.htm?id=9123" style="background-image:url(//img.alicdn.com/i/demo_!!900.png_200x200.jpg)"></a><span class="item-title">背包</span> ×1 单价￥19.50</div> 实付￥19.50</div>'],
   ['1688','https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html',
    '<div class="order-item" data-order-id="9577312345678901234"><time>2026-09-02 21:45</time><b class="order-status">待收货</b><div class="order-item-entry"><span class="product-name">衬衫</span><b class="quantity">2</b><span class="item-paid">￥9</span></div></div>']
  ]){
@@ -52,6 +52,18 @@ async function checkShopPanels(browser,folder){
     xhr.send()
    }),endpoint)
   }
+  if(market==='taobao'){
+   await p.addScriptTag({content:fs.readFileSync(path.join(folder,'taobao-logistics.js'),'utf8')});
+   await p.evaluate(()=>{
+    window.lookups=0;
+    window.lib={mtop:{request:async({api,v,data:{orderId}})=>{
+     window.lookups++;
+     return {api,v,ret:['SUCCESS::ok'],data:{global:{utData:{orderId,mailNo:'SF12008999'}},
+      hierarchy:{structure:{packageContainer:['package']}},data:{package:{fields:{desc:'背包',title:'已签收'}},
+       popupBodyCompony:{fields:{name:'快递',mailNo:'SF12008999',phoneNum:'PRIVATE'}}}}}
+    }}}
+   })
+  }
   const scripts=manifest.content_scripts.find(c=>c.matches.some(m=>url.startsWith(m.slice(0,-1)))&&c.js.includes('market.js')).js;
   await p.evaluate(()=>{
    window.testBridge={runtime:{
@@ -59,6 +71,7 @@ async function checkShopPanels(browser,folder){
     sendMessage:async m=>{
      if(m.type==='plan')return {known:{},space:'a'.repeat(24),origin:'http://127.0.0.1:8777'};
      if(m.type==='put')return {...m,id:'draft'};
+     if(m.type==='taobao-track')return taobaoLogistics(m.orderId);
      if(m.type==='destination')return 'http://127.0.0.1:8777';
      return null
     }
@@ -74,6 +87,15 @@ async function checkShopPanels(browser,folder){
    const extra=await section.evaluate(s=>s.scrollWidth-s.clientWidth);
    assert.ok(extra<=1,market+' '+width+' horizontal overflow '+extra)
   }
+  if(market==='taobao'){
+   assert.equal(await p.evaluate(()=>window.lookups),0);
+   await button('Снять').click();
+   assert.ok(!await button('Получить треки').isEnabled());
+   await button('Выбрать все').click();
+   await button('Получить треки').click();
+   await section.getByText('SF12008999',{exact:true}).waitFor();
+   assert.equal(await p.evaluate(()=>window.lookups),1)
+  }
   await button('Собрать выбранные').click();
   const [file]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
   const packet=JSON.parse(fs.readFileSync(await file.path()));
@@ -81,7 +103,13 @@ async function checkShopPanels(browser,folder){
   assert.equal(packet.rows.length,1);
   assert.equal(packet.rows[0].market,market);
   assert.equal(packet.rows[0].cny,market==='1688'?900:1950);
-  if(market==='taobao')assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png_200x200.jpg');
+  if(market==='taobao'){
+   assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png_200x200.jpg');
+   assert.equal(packet.rows[0].tracking,'SF12008999');
+   assert.equal(packet.rows[0].carrier,'快递');
+   assert.equal(packet.rows[0].stage,'signed');
+   assert.ok(!JSON.stringify(packet).includes('PRIVATE'))
+  }
   else assert.equal(packet.rows[0].tracking,'YT12345678');
   assert.deepEqual(errors,[]);
   packets.push(packet);

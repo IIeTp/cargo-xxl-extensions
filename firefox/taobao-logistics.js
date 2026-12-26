@@ -1,0 +1,42 @@
+'use strict';
+// Executed only in the buyer tab, with the site's own MTOP client.
+// This function must be self-contained for scripting.executeScript.
+async function taobaoLogistics(orderId){
+ if(location.origin!=='https://buyertrade.taobao.com'||!location.pathname.startsWith('/trade/itemlist/')||
+    !/^[1-9]\d{5,31}$/.test(orderId)||!document.getElementById('shopOrderContainer_'+orderId))return {error:'missing'};
+ const client=window.lib?.mtop;
+ if(typeof client?.request!=='function')return {error:'client'};
+ const api='mtop.taobao.logistics.detailorlist.query';
+ function failure(packet){
+  const code=String(packet?.ret?.[0]||'').split('::')[0];
+  if(/SESSION|LOGIN|AUTH/.test(code))return {error:'login'};
+  if(/VALIDATE|LIMIT|TRAFFIC|FREQUENT|RISK/.test(code))return {error:'limited'};
+  return {error:'failed'}
+ }
+ let timer;
+ try{
+  const result=await Promise.race([
+   new Promise((resolve,reject)=>{
+    const task=client.request({api,v:'1.0',type:'get',data:{orderId},timeout:10000},resolve,reject);
+    if(typeof task?.then==='function')task.then(resolve,reject)
+   }),
+   new Promise(resolve=>{timer=setTimeout(()=>resolve(null),12000)})
+  ]);
+  if(!result)return {error:'timeout'};
+  if(result.api!==api||result.v!=='1.0'||!/^SUCCESS(?:$|::)/.test(result.ret?.[0]))return failure(result);
+  const info=result.data?.global?.utData,cells=result.data?.data;
+  if(info?.orderId!==orderId)return {error:'mismatch'};
+  const carrier=cells?.popupBodyCompony?.fields,parcel=cells?.package?.fields;
+  if(!carrier?.mailNo||!info.mailNo)return {error:'empty'};
+  const packages=result.data?.hierarchy?.structure?.packageContainer;
+  if(!parcel||!Array.isArray(packages)||packages.length!==1||packages[0]!=='package'||
+     Object.keys(cells).some(k=>/^(?:package|popupBodyCompony)[_-]?\d/.test(k)))return {error:'ambiguous'};
+  const tracking=carrier.mailNo;
+  if(typeof tracking!=='string'||tracking!==info.mailNo||!/^[a-zA-Z0-9]{6,48}$/.test(tracking))return {error:'mismatch'};
+  const name=typeof carrier.name==='string'?carrier.name.trim():'';
+  // Never send the address, phone, route text or raw payload to the extension.
+  return {orderId,tracking:tracking.toUpperCase(),carrier:name.length<=96&&!/[\x00-\x1f\x7f]/.test(name)?name:'',
+   signed:['已签收','已妥投','已收货'].includes(parcel.title)}
+ }catch(error){return failure(error)}
+ finally{clearTimeout(timer)}
+}

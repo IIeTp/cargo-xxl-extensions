@@ -25,6 +25,19 @@ async function planFor(origin){
  return null
 }
 const intentKey=id=>'refresh-'+id,openKey=id=>'open-'+id;
+async function lookupParcel(message,sender){
+ if(sender.frameId!==0||!sender.tab||cargoShop(new URL(sender.url))!=='taobao'||
+    typeof message.orderId!=='string'||!/^\d{6,32}$/.test(message.orderId))return;
+ const {orderId}=message;
+ const [frame]=await ext.scripting.executeScript({target:{tabId:sender.tab.id,frameIds:[0]},
+  world:'MAIN',func:taobaoLogistics,args:[orderId]});
+ const data=frame?.result;
+ if(frame?.frameId!==0||!data)return {error:'failed'};
+ if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty'].includes(data.error)?data.error:'failed'};
+ if(data.orderId!==orderId||typeof data.tracking!=='string'||!/^[A-Z0-9]{6,48}$/.test(data.tracking)||
+    typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};
+ return {orderId,tracking:data.tracking,carrier:data.carrier,signed:data.signed===true}
+}
 async function handle(message,sender){
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
@@ -139,6 +152,11 @@ async function handle(message,sender){
 let tail=Promise.resolve();
 // Keep the reply channel open while storage or the network is pending.
 ext.runtime.onMessage.addListener((message,sender,reply)=>{
+ // A slow logistics response must not block other tabs or the transfer queue.
+ if(message.type==='taobao-track'){
+  lookupParcel(message,sender).then(reply,()=>reply({error:'failed'}));
+  return true
+ }
  const result=tail.then(()=>handle(message,sender));
  tail=result.catch(()=>{});
  result.then(reply,()=>reply(null));

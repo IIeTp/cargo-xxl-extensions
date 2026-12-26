@@ -60,6 +60,14 @@ const CargoMarket=(()=>{
   finally{document.removeEventListener('cargo-xxl-market',receive)}
   return orders
  }
+ // Only retain successful matches in the source tab. The ID includes the
+ // marketplace, account label, parent order and line. Never enrich a file.
+ const deliveries=new Map();
+ function remember(row,parcel){
+  if(!tb||parcel?.orderId!==row.orderId||!track(parcel.tracking)||!field(parcel.carrier,96))return false;
+  deliveries.set(row.id,{tracking:parcel.tracking,carrier:parcel.carrier,signed:parcel.signed===true});
+  return true
+ }
  async function snapshot(account,file,known){
   if(!validAccount(account))throw Error('Проверь метку аккаунта.');
   const result=file?adapter.fromJSON(file):adapter.scan(document,lookup);
@@ -78,9 +86,17 @@ const CargoMarket=(()=>{
   const cards=[];
   for(const row of items.values()){
    row.id=await identify(account,row.orderId,row.lineId);
-   cards.push({item:row,ready:row,id:row.id,day:row.date.slice(0,10)})
+   const eligible=tb&&!file&&result.trackable?.has(row.orderId)&&!row.tracking&&!row.parcels&&
+    ['completed','transit','signed'].includes(row.stage);
+   const delivery=eligible&&deliveries.get(row.id);
+   if(delivery){
+    row.tracking=delivery.tracking;
+    row.carrier=delivery.carrier||row.carrier;
+    if(delivery.signed&&row.stage==='transit')row.stage='signed'
+   }
+   cards.push({item:row,ready:row,id:row.id,day:row.date.slice(0,10),canTrack:!!eligible&&!delivery})
   }
   return {cards,page:{},issues}
  }
- return {name,source,parse,snapshot,validAccount,identify}
+ return {name,source,parse,snapshot,validAccount,identify,remember}
 })();

@@ -545,12 +545,54 @@
  function trackSummary(count,tracks,returns){
   return 'С треком '+tracks+' · Без трека '+(count-tracks-returns)+(returns?' · Возвраты '+returns:'')
  }
+ async function lookupTracks(options){
+  const token=++loadToken,work=options.filter(c=>c.canTrack&&selected(c.ready));
+  const errors={missing:'Заказ исчез со страницы.',client:'Клиент Taobao ещё не загрузился. Обнови вкладку.',
+   login:'Проверь вход в Taobao.',limited:'Taobao ограничил запросы. Проверь уведомления магазина.',
+   timeout:'Taobao не ответил вовремя.',mismatch:'Номер заказа или трек не совпадает.',
+   empty:'Taobao не указал трек.',ambiguous:'Проверь состав посылок.',failed:'Taobao не подтвердил данные доставки.'};
+  heading('Доставка Taobao');
+  const status=node('p'),progress=$('progress');
+  status.setAttribute('role','status');progress.max=work.length;
+  progress.setAttribute('aria-label','Получение треков');
+  const failures=[];
+  let found=0,checked=0;
+  async function finish(){
+   if(token!==loadToken)return;
+   const end=++loadToken,snapshot=await readList();
+   if(end!==loadToken)return;
+   snapshot.issues.push(...failures);
+   const skipped=work.length-checked;
+   choose('Получено треков · '+found+' из '+work.length+(skipped?' · Не проверено '+skipped:'')+
+    (failures.length?' · '+failures[0]:''),snapshot)
+  }
+  panel.append(status,progress,button('Остановить',finish));
+  for(const {ready:row} of work){
+   if(token!==loadToken)return;
+   status.textContent='Проверяю заказ '+(checked+1)+' из '+work.length;
+   progress.value=checked;
+   const result=await tell('taobao-track',{orderId:row.orderId}).catch(()=>null);
+   if(token!==loadToken)return;
+   progress.value=++checked;
+   if(market.remember(row,result))found++;
+   else{
+    const reason=result?.error||'failed';
+    failures.push('№ '+row.orderId+' · '+(errors[reason]||errors.failed));
+    if(!['empty','ambiguous'].includes(reason))break
+   }
+   if(checked<work.length)await sleep(500)
+  }
+  await finish()
+ }
  function orderList(cards,viewFor){
   const options=cards.filter(c=>c.ready),bar=node('div','','bar'),list=node('div','','items'),total=node('div','','summary');
   const content=document.createDocumentFragment();
   list.tabIndex=0;list.setAttribute('role','group');list.setAttribute('aria-label',options.length?'Заказы за выбранный период':'Причины пропуска');
   total.setAttribute('aria-live','polite');total.setAttribute('aria-atomic','true');
   const collect=button('Собрать выбранные',()=>start(options.filter(c=>selected(c.ready))),'primary','next');
+  const lookup=market?.source==='taobao'&&!importFile&&options.some(c=>c.canTrack)?
+   button('Получить треки',()=>lookupTracks(options),'','truck'):null;
+  if(lookup)lookup.title='Только выбранные отправленные заказы без трека с одной единицей товара';
   const boxes=new Map();
   let count=0,tracks=0,sum=0,returns=0;
   function account(row,direction){
@@ -566,6 +608,7 @@
    tracking.textContent=trackSummary(count,tracks,returns);
    amount.textContent=price(sum);
    collect.disabled=!count;
+   if(lookup)lookup.disabled=!options.some(c=>c.canTrack&&selected(c.ready));
    clear.disabled=!count
   }
   function apply(test){
@@ -612,7 +655,13 @@
   // Keep the action outside virtual rows. Their measured heights change as
   // they scroll into view, and must not move the button during a click.
   appendCards();content.append(list,more);
-  if(options.length)content.append(total,collect);
+  if(options.length){
+   content.append(total);
+   if(lookup){
+    const actions=node('div','','shop-tools');
+    actions.append(lookup,collect);content.append(actions)
+   }else content.append(collect)
+  }
   update();return content
  }
  async function showResults(job){
