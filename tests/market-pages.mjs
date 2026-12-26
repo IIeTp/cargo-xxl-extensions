@@ -37,6 +37,21 @@ for(const shadow of [false,true]){
  assert.equal(advances,3);
  nav.innerHTML='<div class="pagination"><a href="https://other.invalid">下一页</a></div>';
  assert.match(await collect(),/недоступна/);
+ assert.equal(current,0);
+ // Start on a middle page. Some shops only provide the total count.
+ nav.replaceChildren(prev,next);
+ const pager=document.createElement('div');pager.className='pagination';
+ nav.append(pager);pager.append(prev,next);
+ if(shadow)for(const page of data)delete page.page.index;
+ const show=i=>{current=i;prev.disabled=i===0;next.disabled=i===2};
+ prev.onclick=()=>show(current-1);
+ next.onclick=()=>show(current+1);
+ show(1);
+ await collect();
+ const complete=await pages.read('main',read);
+ assert.deepEqual(Array.from(complete.cards,c=>c.id),['1','2','3','4']);
+ assert.equal(complete.page.loaded,3);
+ assert.equal(await pages.focus('1',read,()=>true),true);
  assert.equal(current,0)
 }
 console.log('PASS: next/previous, open shadow roots, duplicates, disabled/foreign controls and stalled pages');

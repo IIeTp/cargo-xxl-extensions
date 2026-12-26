@@ -122,12 +122,16 @@ async function checkShopPanels(browser,folder){
     bar.innerHTML='<div class="pageOp--demo"><div class="trade-button headerPage--demo">上一页</div><div class="trade-button headerPage--demo">下一页</div></div>';
     wrapper.after(bar);
     const [prev,next]=bar.querySelectorAll('.trade-button');
-    prev.onclick=()=>{wrapper.innerHTML=original;next.classList.remove('trade-button-disabled')};
+    prev.onclick=()=>{
+     wrapper.innerHTML=original;next.classList.remove('trade-button-disabled');prev.classList.add('trade-button-disabled')
+    };
     next.onclick=()=>{
-     const second=original.replaceAll('12345678998765432109','12345678998765432108');
-     wrapper.innerHTML=second+original.replaceAll('12345678998765432109','12345678998765432107').replace('×1','×2');
+     const second=original.replaceAll('12345678998765432109','12345678998765432108').replace('3月9日','3月8日');
+     wrapper.innerHTML=second+original.replaceAll('12345678998765432109','12345678998765432107').replace('×1','×2').replace('3月9日','3月7日');
+     prev.classList.remove('trade-button-disabled');
      next.classList.add('trade-button-disabled')
     };
+    next.click();
     window.lookups=0;
     const request=window.lib.mtop.request;
     window.lib.mtop.request=async opts=>{
@@ -136,7 +140,27 @@ async function checkShopPanels(browser,folder){
      return result
     }
    });
-   await button('Загрузить следующие страницы').click();
+   const from=section.locator('#cargo-from'),to=section.locator('#cargo-to');
+   await from.fill('09.03.2026');
+   await to.fill('08.03.2026');
+   assert.ok(await button('Найти заказы').isDisabled());
+   await from.fill('08.03.2026');
+   await to.fill('09.03.2026');
+   await button('Найти заказы').click();
+   await section.getByText('Найдено · 2',{exact:true}).waitFor();
+   assert.equal(await section.locator('.items label').count(),2);
+   assert.equal(await p.evaluate(()=>window.lookups),0);
+   await button('Выбрать все').click();
+   await button('Получить треки').click();
+   await section.getByText('SF12008999',{exact:true}).waitFor();
+   assert.equal(await p.evaluate(()=>window.lookups),2);
+   await button('Собрать выбранные').click();
+   const [filtered]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
+   const rows=JSON.parse(fs.readFileSync(await filtered.path())).rows;
+   assert.deepEqual(rows.map(r=>r.date.slice(0,10)).sort(),['2026-03-08','2026-03-09']);
+   await button('Очистить и начать заново').click();
+   await p.evaluate(()=>{window.lookups=0});
+   await button('Найти заказы').click();
    await section.getByText('Найдено · 3',{exact:true}).waitFor();
    await button('Выбрать все').click();
    await button('Получить треки').click();
@@ -147,6 +171,14 @@ async function checkShopPanels(browser,folder){
    assert.equal(await p.evaluate(()=>window.lookups),3);
    assert.equal(await section.locator('.items label').count(),3)
   }else{
+   const from=section.locator('#cargo-from'),to=section.locator('#cargo-to');
+   await from.fill('03.09.2026');
+   await button('Найти заказы').click();
+   await section.getByText(/За этот период заказов пока нет/).waitFor();
+   await from.fill('02.09.2026');
+   await to.fill('02.09.2026');
+   await button('Найти заказы').click();
+   await section.getByText('Найдено · 1',{exact:true}).waitFor();
    await button('Считать перевозчиков').click();
    await p.evaluate(()=>document.body.insertAdjacentHTML('beforeend',
     '<div role="tooltip">Логистическая компания: 圆通速递 Номер накладной: YT12345678</div>'));
