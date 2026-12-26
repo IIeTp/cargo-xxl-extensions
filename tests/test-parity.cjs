@@ -42,7 +42,7 @@ async function checkOrderRow(section,width){
  assert.deepEqual([w,h],[size,size+(width<=445?8:16)],'reserved photo area at '+width);
  assert.ok(left>=x&&top>=y&&left+bw<=x+w&&top+bh<=y+h,'checkbox within slot');
  const img=row.locator('.thumbnail img');
- const checkFit=async()=>img.evaluate(async pic=>{
+ const checkFit=()=>img.evaluate(async pic=>{
   await pic.decode();
   const frame=pic.parentElement.getBoundingClientRect(),r=pic.getBoundingClientRect();
   const scale=Math.min(frame.width/pic.naturalWidth,frame.height/pic.naturalHeight);
@@ -63,16 +63,22 @@ async function checkOrderRow(section,width){
   const page=section.page(),gate=Promise.withResolvers();
   await page.route(url,async route=>{await gate.promise;await route.fulfill(photoResponse(180,320))},{times:1});
   const started=page.waitForRequest(url);
-  const src=await img.evaluate((pic,url)=>{
-   const old=pic.src;pic.removeAttribute('src');pic.src=url;return old
-  },url);
+  const src=await img.getAttribute('src');
+  await img.evaluate(pic=>pic.removeAttribute('src'));
+  assert.deepEqual(await layout(),before,'empty slot must reserve its space');
+  await img.evaluate((pic,url)=>{pic.src=url},url);
   await started;
   assert.deepEqual(await layout(),before,'loading must not shift content');
   gate.resolve();
   const tall=await checkFit();
   assert.deepEqual(tall.actual,tall.expected,'late portrait at '+width);
   assert.deepEqual(await layout(),before,'late photo must not shift content');
-  await img.evaluate(async(pic,src)=>{pic.src=src;await pic.decode()},src)
+  // Firefox may still have the previous request when src changes in this task.
+  await img.evaluate((pic,src)=>new Promise((resolve,reject)=>{
+   pic.addEventListener('load',()=>resolve(),{once:true});
+   pic.addEventListener('error',()=>reject(Error('Failed to restore fixture photo')),{once:true});
+   pic.src=src
+  }),src)
  }
  assert.equal(before.overflow,0,'items fit at '+width);
  const selected=await row.locator('input').isChecked();
