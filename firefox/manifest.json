@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cargo XXL",
   "description": "Выбирайте покупки Pinduoduo, 1688 и Taobao, проверяйте цены и посылки, передавайте данные в Cargo XXL или скачивайте JSON.",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "browser_specific_settings": {
     "gecko": {
       "id": "pdd-orders@cargo8777.local",
@@ -107,6 +107,28 @@
         "panel.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html*"
+      ],
+      "js": [
+        "market-1688.js",
+        "market-page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://buyertrade.taobao.com/trade/itemlist/*"
+      ],
+      "js": [
+        "market-taobao.js",
+        "market-page.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
     }
   ]
 }

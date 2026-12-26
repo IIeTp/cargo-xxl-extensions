@@ -22,7 +22,7 @@ async function checkShopPanels(browser,folder){
  const manifest=JSON.parse(fs.readFileSync(path.join(folder,'manifest.json')));
  for(const [market,url,html] of [
   ['taobao','https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
-   '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
+   '<div class="js-order-container">订单编号：12345678998765432109 2026年3月9日 待发货<div class="order-item"><a href="//item.taobao.com/item.htm?id=9123" style="background-image:url(//img.alicdn.com/i/demo_!!900.png_200x200.jpg)"></a><span class="item-title">背包</span> ×2 单价￥12.00</div> 实付￥19.50</div>'],
   ['1688','https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html',
    '<div class="order-item" data-order-id="9577312345678901234"><time>2026-09-02 21:45</time><b class="order-status">待收货</b><div class="order-item-entry"><span class="product-name">衬衫</span><b class="quantity">2</b><span class="item-paid">￥9</span></div></div>']
  ]){
@@ -30,7 +30,28 @@ async function checkShopPanels(browser,folder){
   p.setDefaultTimeout(5000);
   p.on('pageerror',err=>errors.push(err.message));
   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><body>'+html}):r.abort());
+  const main=manifest.content_scripts.find(c=>c.world==='MAIN'&&c.matches.some(m=>url.startsWith(m.slice(0,-1))));
+  await p.addInitScript({content:main.js.map(s=>fs.readFileSync(path.join(folder,s),'utf8')).join('\n')});
   await p.goto(url);
+  if(market==='1688'){
+   // Real browser XHR, fulfilled entirely by the offline route. The DOM
+   // has neither the line ID nor the tracking number.
+   const api='mtop.1688.trading.dataline.service',id='9577312345678901234';
+   const endpoint='https://h5api.m.1688.com/h5/'+api+'/1.0/';
+   const order={idStr:id,gmtCreate:'2026-09-02 21:45:31',status:'waitbuyerreceive',
+    gmtPayment:1234567890,sumPayment:'900',newStepOrders:[{paidFee:'900',payFee:'900'}],
+    orderExtension:{stepOrderList:[{payStatus:2}]},orderEntries:[{entryId:id,entryStatus:'waitbuyerreceive',
+     productName:'衬衫',quantity:{realAmountStr:'2'},entryExtension:{trackingNo:'YT12345678'}}]};
+   const result=JSON.stringify({success:true,data:{data:[order]}});
+   await p.route(endpoint,r=>r.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{api,data:{data:{result}}}}));
+   await p.evaluate(url=>new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST',url);
+    xhr.onload=()=>resolve();
+    xhr.onerror=()=>reject(Error('Offline XHR failed'));
+    xhr.send()
+   }),endpoint)
+  }
   const scripts=manifest.content_scripts.find(c=>c.matches.some(m=>url.startsWith(m.slice(0,-1)))&&c.js.includes('market.js')).js;
   await p.evaluate(()=>{
    window.testBridge={runtime:{
@@ -60,6 +81,8 @@ async function checkShopPanels(browser,folder){
   assert.equal(packet.rows.length,1);
   assert.equal(packet.rows[0].market,market);
   assert.equal(packet.rows[0].cny,market==='1688'?900:1950);
+  if(market==='taobao')assert.equal(packet.rows[0].path,'https://img.alicdn.com/i/demo_%21%21900.png_200x200.jpg');
+  else assert.equal(packet.rows[0].tracking,'YT12345678');
   assert.deepEqual(errors,[]);
   packets.push(packet);
   await p.close()

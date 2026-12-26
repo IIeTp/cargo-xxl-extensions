@@ -719,3 +719,4 @@ console.log('PASS: both marketplace panels, account selection and targeted refre
 await import('./market-taobao.mjs');
 await import('./market-1688.mjs');
 await import('./market-bridge.mjs');
+await import('./market-list.mjs');

@@ -39,13 +39,37 @@ const CargoMarket=(()=>{
   }
   return item
  }
- async function snapshot(account,file){
+ // Only ask for IDs from visible cards. Page messages are untrusted and
+ // must still pass the same checks as a file, including payment and URLs.
+ function lookup(ids){
+  const wanted=new Set(ids.filter(validId)),orders=new Map();
+  if(!wanted.size||typeof CustomEvent!=='function')return orders;
+  function receive(event){
+   if(typeof event.detail!=='string'||event.detail.length>4*1024*1024)return;
+   try{
+    const data=JSON.parse(event.detail);
+    if(!Array.isArray(data))return;
+    for(const order of data){
+     const key=adapter.orderKey(order);
+     if(wanted.has(key))orders.set(key,order)
+    }
+   }catch{/* A page may dispatch unrelated events with the same name. */}
+  }
+  document.addEventListener('cargo-xxl-market',receive);
+  try{document.dispatchEvent(new CustomEvent('cargo-xxl-read-market',{detail:JSON.stringify([...wanted])}))}
+  finally{document.removeEventListener('cargo-xxl-market',receive)}
+  return orders
+ }
+ async function snapshot(account,file,known){
   if(!validAccount(account))throw Error('Проверь метку аккаунта.');
-  const result=file?adapter.fromJSON(file):adapter.scan(document);
+  const result=file?adapter.fromJSON(file):adapter.scan(document,lookup);
   const items=new Map(),conflicts=new Set(),issues=[...result.issues];
   for(const raw of result.rows){
    const item=normalize(raw,account);
    if(!item){issues.push('Проверь реквизиты, цену и распределение по посылкам · '+(raw.orderId||'без номера'));continue}
+   // Keep the key of a previously imported card if it had no native line ID.
+   if(known&&validId(raw.previousLineId)&&known[await identify(account,item.orderId,raw.previousLineId)]&&
+      !known[await identify(account,item.orderId,item.lineId)])item.lineId=raw.previousLineId;
    const key=item.orderId+'/'+item.lineId;
    if(items.has(key)&&JSON.stringify(item)!==JSON.stringify(items.get(key)))conflicts.add(key);
    items.set(key,item)

@@ -116,4 +116,55 @@ assert.equal(scan(card(boxed.replace('数量 1','')+two)).rows[0].tracking,'');
 const unit=one.replace('实付￥33.05','单价￥16.50');
 assert.equal(scan(card(unit+two,'53')).rows[0].cny,3300);
 skipped(scan(card(unit+two,'52.99')));
+// A product thumbnail on the desktop list is the background of an item
+// link. The neighboring image-search button and seller badge are unrelated.
+const thumbnail='//img.alicdn.com/imgextra/i2/900/O1CNdemo_!!900.jpg_200x200.jpg';
+const expected='https://img.alicdn.com/imgextra/i2/900/O1CNdemo_%21%21900.jpg_200x200.jpg';
+const desktop=(pic,price='16.00')=>`<div class="itemInfo--demo trade-bought-list-order-info">
+ <div class="itemInfoColItem--demo">
+  <div class="imageContainer--demo">
+   <a class="image--demo" href="//item.taobao.com/item.htm?id=991" style='background-image: url("${pic}");'></a>
+   <a class="iconSearch--demo" href="//s.taobao.com/search" style="background-image:url(//gw.alicdn.com/search.png)"></a>
+  </div>
+  <a href="//item.taobao.com/item.htm?id=991"><span class="titleText--demo">帽子</span></a>
+ </div>
+ <div class="itemInfoColPrice--demo">
+  <div class="trade-price-container"><span>￥</span>${price}</div>
+  <div class="trade-price-container">￥25.00</div>
+  <div class="quantity--demo">x 1</div>
+ </div></div>`;
+const singlePic=scan(card(desktop(thumbnail),'16.00')).rows[0];
+assert.equal(singlePic.path,expected);
+assert.equal(singlePic.goodsId,'991');
+assert.equal(scan(card(desktop('//bad.example/photo.jpg'),'16.00')).rows[0].path,'');
+assert.equal(scan(card(desktop(thumbnail).replace('itemInfoColItem--demo">','itemInfoColItem--demo"><img src="//gw.alicdn.com/icon.png">'),'16.00')).rows[0].path,expected);
+assert.equal(top({...single,orders:[{...bag,pic_path:thumbnail}]}).rows[0].path,expected);
+assert.equal(top({...single,orders:[{...bag,pic_path:expected}]}).rows[0].path,expected);
+const pair=desktop(thumbnail)+desktop('//img.alicdn.com/p/second.png','12.50');
+assert.deepEqual(scan(card(pair,'28.50')).rows.map(r=>[r.cny,r.path]),[[1600,expected],[1250,'https://img.alicdn.com/p/second.png']]);
+skipped(scan(card(pair,'28.49')));
 console.log('Taobao buyer list, JSON, line payments and split shipments OK');
+
+const webShop={orderId:tid,createTime:created,tradeTitle:'交易成功'};
+const webItem={itemId:'998877',pic:thumbnail,quantity:'2',skuText:'蓝色 M',title:'衬衣',priceInfo:{actualTotalFee:'￥33.05'}};
+function buyerPage(shop=webShop,items=[webItem],total='￥36.05',post='￥3.00',refund=''){
+ const data={['shopInfo_'+tid]:{fields:shop},
+  ['orderPayment_'+tid]:{fields:{actualFee:{value:total},pcPostFee:{value:post}}}};
+ items.forEach((item,i)=>{data['orderItemInfo_'+tid+'_'+[shirt.oid,bag.oid][i]]={fields:{orderId:tid,item}}});
+ if(refund)data['orderStatus_'+tid]={fields:{subTitle:'支付渠道¥'+refund}};
+ return read({api:'mtop.taobao.order.queryboughtlistv2',data:{data}})
+}
+const webRow=buyerPage().rows[0];
+assert.equal(webRow?.path,expected);
+assert.equal(webRow.cny,3605);
+assert.equal(webRow.lineId,shirt.oid);
+assert.equal(webRow.sku,'蓝色 M');
+const webBag={...webItem,quantity:'1',title:'背包',priceInfo:{actualTotalFee:'￥20.00'}};
+assert.deepEqual(buyerPage(webShop,[webItem,webBag],'￥53.05','￥0.00').rows.map(r=>r.cny),[3305,2000]);
+skipped(buyerPage(webShop,[webItem,webBag],'￥52.05','￥0.00'));
+skipped(buyerPage({...webShop,tradeTitle:'待付款'}));
+const closedOrder={...webShop,tradeTitle:'交易关闭'};
+const refundItem={...webItem,refundStatus:'退款成功'};
+assert.equal(buyerPage(closedOrder,[refundItem],'￥33.05','￥0','33.05').rows[0].stage,'refunded');
+skipped(buyerPage(closedOrder,[refundItem],'￥33.05','￥0','2.00'));
+skipped(buyerPage(closedOrder,[webItem],'￥33.05','￥0'));

@@ -38,10 +38,30 @@ const CargoTaobao=(()=>{
  }
  function picture(raw){
   const u=url(raw);
-  if(!u||!/^([a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||!/^\/[\w./-]+$/.test(u.pathname)||
+  if(!u||!/^([a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||!/^\/(?:[\w./!-]|%21)+$/.test(u.pathname)||
      /\.\.|\/\//.test(u.pathname))return '';
-  const path='https://'+u.hostname+u.pathname;
+  // AliCDN uses !! in object names. Encode it for existing Cargo XXL servers.
+  const path='https://'+u.hostname+u.pathname.replaceAll('!','%21');
   return path.length<=512?path:''
+ }
+ function linePicture(links,block){
+  // Only item links can supply a background. The same cell also contains
+  // a search icon and badges, sometimes on the same CDN.
+  for(const a of links){
+   if(!product(a.getAttribute('href')).num_iid)continue;
+   const css=a.style?.backgroundImage||a.style?.getPropertyValue('background-image')||'';
+   const src=css.match(/^url\(\s*(["']?)([^"'()\s]+)\1\s*\)$/i)?.[2];
+   const path=picture(src);
+   if(path)return path
+  }
+  const images=select(block,'img');
+  for(const img of images){
+   for(const src of [img.currentSrc,img.getAttribute('data-src'),img.getAttribute('src')]){
+    const path=picture(src);
+    if(path)return path
+   }
+  }
+  return ''
  }
  function product(link){
   const u=url(link);
@@ -174,7 +194,50 @@ const CargoTaobao=(()=>{
   }
   return {rows,issues}
  }
+ // The desktop list has separate title, payment and line components.
+ // Join by the original string IDs, never by component order or item title.
+ function buyerOrders(value){
+  if(value?.api!=='mtop.taobao.order.queryboughtlistv2')return null;
+  const cells=value.data?.data;
+  if(!cells||typeof cells!=='object')return [];
+  const groups=new Map();
+  for(const [key,cell] of Object.entries(cells)){
+   const match=key.match(/^orderItemInfo_(\d{1,32})_(\d{1,32})$/);
+   if(!match)continue;
+   const [,tid,oid]=match,fields=cell?.fields,item=fields?.item;
+   if(!groups.has(tid))groups.set(tid,[]);
+   const rows=groups.get(tid);
+   if(!item||digits(fields.orderId)!==tid){rows.push(null);continue}
+   // The optional SKU reference is scoped to this exact item. Read only
+   // the identifiers, never invoke an action or save its parameters.
+   const ref=cell.events?.subAddBagAgain?.[0]?.fields?.mtopConfig?.data;
+   const sku_id=digits(item.skuId)||(digits(item.itemId)&&digits(ref?.itemId)===digits(item.itemId)?digits(ref?.skuId):'');
+   rows.push({oid,num_iid:digits(item.itemId),sku_id,title:text(item.title),num:text(item.quantity),
+    sku_properties_name:text(item.skuText),pic_path:picture(item.pic),
+    payment:text(item.priceInfo?.actualTotalFee),refund_status:text(item.refundStatus)})
+  }
+  const orders=[];
+  for(const [tid,lines] of groups){
+   const shop=cells['shopInfo_'+tid]?.fields,pay=cells['orderPayment_'+tid]?.fields;
+   const payment=text(pay?.actualFee?.value),post_fee=text(pay?.pcPostFee?.value);
+   const total=cents(payment),post=cents(post_fee),status=text(shop?.tradeTitle);
+   const order={tid,created:digits(shop?.orderId)===tid?text(shop?.createTime):'',status,payment,post_fee,orders:lines};
+   if(lines.length===1&&lines[0]){
+    const item=lines[0],amount=cents(item.payment);
+    // Match the actual debit, including domestic shipping exactly once.
+    if(amount&&post&&amount+post===total)item.payment=payment;
+    if(item.refund_status==='退款成功'){
+     const refund=text(cells['orderStatus_'+tid]?.fields?.subTitle).match(/[¥￥]\s*([\d.,]+)$/)?.[1];
+     if(refund&&cents(refund)===total){item.refund_status='SUCCESS';item.refund_fee=refund}
+    }
+   }
+   orders.push(order)
+  }
+  return orders
+ }
  function fromJSON(value){
+  const page=buyerOrders(value);
+  if(page?.length)return parse(page);
   if(value?.format==='taobao-order-export'&&value.version===1&&Array.isArray(value.orders)){
    return parse(value.orders.map(o=>({
     tid:o?.id,created:o?.time,status:o?.status,payment:o?.paid,post_fee:o?.postFee,
@@ -247,8 +310,9 @@ const CargoTaobao=(()=>{
    ...product(link),oid,title:attr('item-title')||rendered(title)||img?.getAttribute('alt'),
    sku_properties_name:attr('sku')||rendered(sku),num,
    payment:attr('payment')||attr('paid')||paid(info)||amount||undefined,
-   unit:field('.unit-price,[class*="unitPrice"]')||info.match(/单价\s*[:：]?\s*[¥￥]?\s*([\d,.]+)/)?.[1],
-   pic_path:img?.currentSrc||img?.getAttribute('data-src')||img?.getAttribute('src'),
+   unit:field('.unit-price,[class*="unitPrice"],[class*="itemInfoColPrice"] .trade-price-container')||
+    info.match(/单价\s*[:：]?\s*[¥￥]?\s*([\d,.]+)/)?.[1],
+   pic_path:linePicture(links,block),
    invoice_no:attr('tracking')||tracking(info),logistics_company:attr('carrier')||company(info),
    status:attr('status')||statusOf(info)
   }
@@ -285,10 +349,39 @@ const CargoTaobao=(()=>{
    logistics_company:attr('carrier')||company(header),
    post_fee:header.match(/(?:运费|快递费)\s*[:：]?\s*[¥￥]?\s*([\d,]+(?:\.\d+)?)/)?.[1]}
  }
- function scan(doc){
+ function scan(doc,lookup){
   const cards=select(doc,cardSelector).filter(card=>!card.parentElement?.closest(cardSelector));
   if(!cards.length)return {rows:[],issues:['На странице нет видимых заказов Taobao. Открой раздел «已买到的宝贝» и дождись загрузки списка.']};
-  return parse(cards.map(orderFrom))
+  const orders=cards.map(orderFrom),recent=lookup?.(orders.map(o=>o.tid));
+  const previous=new Map();
+  const result=parse(orders.map(order=>{
+   const latest=recent?.get(order.tid);
+   if(!latest||unpaid.test(order.status)||!order.orders.length)return order;
+   const lines=list(latest.orders,'order'),combine_logistics_details=[];
+   if(lines.length!==order.orders.length)return {...order,orders:[]};
+   for(const line of lines){
+    if(!line)continue;
+    const matches=order.orders.filter(i=>i.oid===line.oid||i.oid?.startsWith('item-')&&
+     text(i.title)===text(line.title)&&qty(i.num)===qty(line.num)&&
+     (!i.num_iid||!line.num_iid||i.num_iid===line.num_iid)&&
+     (lines.length===1||text(i.sku_properties_name)===text(line.sku_properties_name)));
+    if(matches.length!==1)continue;
+    const item=matches[0];
+    if(item.oid!==line.oid)previous.set(order.tid+'/'+line.oid,item.oid);
+    line.pic_path||=item.pic_path;
+    line.invoice_no||=item.invoice_no;
+    line.logistics_company||=item.logistics_company;
+    for(const box of order.combine_logistics_details){
+     if(box.sub_order_id===item.oid)combine_logistics_details.push({...box,sub_order_id:line.oid})
+    }
+   }
+   return {...latest,combine_logistics_details,sid:order.sid,logistics_company:order.logistics_company}
+  }));
+  for(const row of result.rows){
+   const legacy=previous.get(row.orderId+'/'+row.lineId);
+   if(legacy)row.previousLineId=legacy
+  }
+  return result
  }
- return {scan,fromJSON}
+ return {scan,fromJSON,buyerOrders,orderKey:o=>o?.tid}
 })();
