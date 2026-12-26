@@ -14,7 +14,7 @@ const CargoServer=(()=>{
    if(url.hostname==='localhost')url.hostname='127.0.0.1';
    if(url.hostname!=='127.0.0.1')throw Error('Для другого компьютера нужен адрес с HTTPS.');
   }
-  if(['mobile.yangkeduo.com','buyertrade.taobao.com','air.1688.com'].includes(url.hostname))throw Error('Здесь нужен адрес Cargo XXL.');
+  if(['mobile.yangkeduo.com','buyertrade.taobao.com','market.m.taobao.com','air.1688.com'].includes(url.hostname))throw Error('Здесь нужен адрес Cargo XXL.');
   return url.origin
  }
  async function current(){

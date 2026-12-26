@@ -28,15 +28,38 @@ async function planFor(origin){
  return {origin,unavailable}
 }
 const intentKey=id=>'refresh-'+id,openKey=id=>'open-'+id;
+const viewerBase='https://market.m.taobao.com/app/dinamic/pc-trade-logistics/home.html';
+const validTaobaoOrder=id=>typeof id==='string'&&/^[1-9]\d{5,31}$/.test(id);
+async function viewerTab(source,anchor,canOpen){
+ const sameViewer=tab=>{
+  if(!tab.url||tab.windowId!==source.windowId||!!tab.incognito!==!!source.incognito||
+     tab.cookieStoreId!==source.cookieStoreId)return false;
+  const u=new URL(tab.url);
+  return u.origin+u.pathname===viewerBase&&u.searchParams.getAll('orderId').length===1&&u.searchParams.get('orderId')===anchor
+ };
+ const tabs=await ext.tabs.query({windowId:source.windowId,url:viewerBase+'*'});
+ let tab=tabs.find(sameViewer);
+ if(!tab){
+  if(!canOpen)return;
+  tab=await ext.tabs.create({windowId:source.windowId,active:false,url:viewerBase+'?orderId='+anchor+'&entrance=pc'})
+ }
+ for(let i=0;i<60&&tab.status!=='complete';i++){
+  await new Promise(done=>setTimeout(done,250));
+  tab=await ext.tabs.get(tab.id)
+ }
+ if(tab.status==='complete'&&sameViewer(tab))return tab.id
+}
 async function lookupParcel(message,sender){
  if(sender.frameId!==0||!sender.tab||cargoShop(new URL(sender.url))!=='taobao'||
-    typeof message.orderId!=='string'||!/^\d{6,32}$/.test(message.orderId))return;
- const {orderId}=message;
- const [frame]=await ext.scripting.executeScript({target:{tabId:sender.tab.id,frameIds:[0]},
-  world:'MAIN',func:taobaoLogistics,args:[orderId]});
+    !validTaobaoOrder(message.orderId)||message.anchor!==undefined&&!validTaobaoOrder(message.anchor))return;
+ const {orderId,anchor}=message;
+ const tabId=anchor?await viewerTab(sender.tab,anchor,orderId===anchor).catch(()=>null):sender.tab.id;
+ if(tabId==null)return {error:'viewer'};
+ const [frame]=await ext.scripting.executeScript({target:{tabId,frameIds:[0]},
+  world:'MAIN',func:taobaoLogistics,args:anchor?[orderId,anchor]:[orderId]});
  const data=frame?.result;
  if(frame?.frameId!==0||!data)return {error:'bridge'};
- if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty',
+ if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty','viewer',
   'denied','api','format','network','sdk','business','clientId','params','service'].includes(data.error)?data.error:'failed'};
  if(data.orderId!==orderId||typeof data.tracking!=='string'||!/^[A-Z0-9]{6,48}$/.test(data.tracking)||
     typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};

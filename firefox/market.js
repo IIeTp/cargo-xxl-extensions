@@ -126,7 +126,8 @@ const CargoMarket=(()=>{
    const confirm=!!result.review?.has(row.orderId);
    const eligible=tb&&!file&&(result.trackable?.has(row.orderId)||confirm)&&!row.tracking&&!row.parcels&&
     ['completed','transit','signed'].includes(row.stage);
-   cards.push(withDelivery({item:row,ready:row,id:row.id,day:row.date.slice(0,10),canTrack:!!eligible,confirm}))
+   const viewer=!!eligible&&result.viewers?.has(row.orderId)===true;
+   cards.push(withDelivery({item:row,ready:row,id:row.id,day:row.date.slice(0,10),canTrack:!!eligible,confirm,viewer}))
   }
   return {cards,page,issues}
  }

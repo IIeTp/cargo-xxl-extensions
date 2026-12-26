@@ -75,11 +75,51 @@ assert.equal((await send()).signed,false);
 for(const [code,reason] of [['FAIL_SYS_REQUEST_TIMEOUT','timeout'],['FAIL_SYS_SERVICE_FAULT','service'],
  ['FAIL_SYS_PARAM_ERROR','params'],['FAIL_SYS_H5_TTID_ERROR','clientId'],['FAIL_SYS_UNKNOWN','failed'],
  ['FAIL_SYS_DATA_PARSE_ERROR','format'],['FAIL_SYS_LOAD_ERROR','network'],
+ ['PARSE_JSON_ERROR','format'],['UNEXCEPT_REQUEST','network'],['RGV587_ERROR','limited'],
+ ['FAIL_SYS_UNIT_PROTECT','login'],['FAIL_SYS_SERVICE_INNER_FAULT','service'],
+ ['ERR_SID_INVALID','login'],['SYSTEM_ERROR','service'],['USER_INPUT_CANCEL','limited'],
  ['FAIL_SYS_ILLEGAL_ACCESS','denied'],['FAIL_SYS_API_NOT_FOUNDED','api'],['FAIL_SYS_FLOW_CONTROL','limited']]){
  reply={api,v:'1.0',ret:[code+'::PRIVATE']};
  assert.deepEqual(structuredClone(await send()),{error:reason})
 }
 reply=packet();reply.api='another';
 assert.deepEqual(structuredClone(await send()),{error:'format'});
+// One official viewer can run two distinct, explicitly selected lookups.
+const viewerBase='https://market.m.taobao.com/app/dinamic/pc-trade-logistics/home.html';
+assert.ok(manifest.host_permissions.includes('https://market.m.taobao.com/*'));
+const tab={id:178,url:viewerBase+'?orderId='+id+'&entrance=pc',status:'complete',windowId:5};
+const buyer={...sender,tab:{id:123,windowId:5}};
+let opens=0,available=[],lookups=0;
+browser.tabs.query=async filter=>{assert.equal(filter.windowId,5);return available};
+browser.tabs.get=async n=>{assert.equal(n,tab.id);return tab};
+browser.tabs.create=async opts=>{
+ assert.equal(opts.active,false);assert.equal(opts.url,tab.url);assert.equal(opts.windowId,5);
+ opens++;available=[tab];return tab
+};
+const viewerPage={...page,location:new URL(tab.url),document:{},window:{lib:{mtop:{request:async opts=>{
+ lookups++;
+ const value=packet();
+ value.data.global.utData.orderId=opts.data.orderId;
+ return value
+}}}}};
+browser.scripting.executeScript=async({target,world,func,args})=>{
+ assert.equal(target.tabId,tab.id);assert.equal(world,'MAIN');
+ return [{frameId:0,result:await vm.runInNewContext('('+func.toString()+')(...input)',{...viewerPage,input:args})}]
+};
+const via=(orderId,anchor=id)=>send({...request,orderId,anchor},buyer);
+assert.equal((await via(other)).error,'viewer');
+assert.equal(opens,0);
+assert.equal((await via(id)).orderId,id);
+assert.equal((await via(other)).orderId,other);
+assert.equal(opens,1);assert.equal(lookups,2);
+viewerPage.location=new URL(tab.url.replace(id,other));
+assert.equal((await via(other)).error,'viewer');
+viewerPage.location=new URL(tab.url.replace('market.m.','other.'));
+assert.equal((await via(other)).error,'viewer');
+assert.equal(lookups,2);
+assert.equal(await via(other,'oops'),undefined);
+available=[{...tab,url:tab.url+'&orderId='+other}];
+assert.equal((await via(other)).error,'viewer');
+assert.equal(opens,1);
 browser.scripting.executeScript=async()=>{throw Error('PRIVATE')};
 assert.deepEqual(structuredClone(await send()),{error:'bridge'});

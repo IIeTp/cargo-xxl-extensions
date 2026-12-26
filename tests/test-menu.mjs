@@ -75,7 +75,7 @@ console.log('PASS: toolbar opens a menu without navigation, actions, tab reuse a
 const s=await load('settings.html'),field=s('server'),result=s('result');
 const save=()=>s('connection').onsubmit({preventDefault(){}});
 assert.equal(field.value,local);
-for(const value of ['','javascript:alert(1)','http://cargo.example','https://*.example','https://me:password@cargo.example','https://example.org/path','https://example.org?x','https://example.org/#foo','https://example.org:0','https://mobile.yangkeduo.com']){
+for(const value of ['','javascript:alert(1)','http://cargo.example','https://*.example','https://me:password@cargo.example','https://example.org/path','https://example.org?x','https://example.org/#foo','https://example.org:0','https://mobile.yangkeduo.com','https://market.m.taobao.com']){
  field.value=value;await save();assert.equal(result.dataset.status,'error',value);assert.equal(field.getAttribute('aria-invalid'),'true');
  assert.equal(server,undefined);assert.equal(requests.length,0)
 }

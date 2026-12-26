@@ -23,7 +23,8 @@
     "https://mobile.yangkeduo.com/*",
     "http://127.0.0.1/*",
     "https://air.1688.com/*",
-    "https://buyertrade.taobao.com/*"
+    "https://buyertrade.taobao.com/*",
+    "https://market.m.taobao.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*"
