@@ -38,10 +38,30 @@ const CargoTaobao=(()=>{
  }
  function picture(raw){
   const u=url(raw);
-  if(!u||!/^([a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||!/^\/[\w./-]+$/.test(u.pathname)||
+  if(!u||!/^([a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||!/^\/(?:[\w./!-]|%21)+$/.test(u.pathname)||
      /\.\.|\/\//.test(u.pathname))return '';
-  const path='https://'+u.hostname+u.pathname;
+  // AliCDN uses !! in object names. Encode it for existing Cargo XXL servers.
+  const path='https://'+u.hostname+u.pathname.replaceAll('!','%21');
   return path.length<=512?path:''
+ }
+ function linePicture(links,block){
+  // Only item links can supply a background. The same cell also contains
+  // a search icon and badges, sometimes on the same CDN.
+  for(const a of links){
+   if(!product(a.getAttribute('href')).num_iid)continue;
+   const css=a.style?.backgroundImage||a.style?.getPropertyValue('background-image')||'';
+   const src=css.match(/^url\(\s*(["']?)([^"'()\s]+)\1\s*\)$/i)?.[2];
+   const path=picture(src);
+   if(path)return path
+  }
+  const images=select(block,'img');
+  for(const img of images){
+   for(const src of [img.currentSrc,img.getAttribute('data-src'),img.getAttribute('src')]){
+    const path=picture(src);
+    if(path)return path
+   }
+  }
+  return ''
  }
  function product(link){
   const u=url(link);
@@ -247,8 +267,9 @@ const CargoTaobao=(()=>{
    ...product(link),oid,title:attr('item-title')||rendered(title)||img?.getAttribute('alt'),
    sku_properties_name:attr('sku')||rendered(sku),num,
    payment:attr('payment')||attr('paid')||paid(info)||amount||undefined,
-   unit:field('.unit-price,[class*="unitPrice"]')||info.match(/单价\s*[:：]?\s*[¥￥]?\s*([\d,.]+)/)?.[1],
-   pic_path:img?.currentSrc||img?.getAttribute('data-src')||img?.getAttribute('src'),
+   unit:field('.unit-price,[class*="unitPrice"],[class*="itemInfoColPrice"] .trade-price-container')||
+    info.match(/单价\s*[:：]?\s*[¥￥]?\s*([\d,.]+)/)?.[1],
+   pic_path:linePicture(links,block),
    invoice_no:attr('tracking')||tracking(info),logistics_company:attr('carrier')||company(info),
    status:attr('status')||statusOf(info)
   }
