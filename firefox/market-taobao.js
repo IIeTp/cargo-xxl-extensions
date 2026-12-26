@@ -182,7 +182,10 @@ const CargoTaobao=(()=>{
      warn('Проверь сумму частичного возврата позиции '+lineId+'.');continue
     }
     const stage=refunded?'refunded':stageOf(state);
-    if(unpaid.test(state)||!refunded&&(closed.test(status)||closed.test(state)||!stage&&!partial.test(state)||
+    if(!refunded&&(closed.test(status)||closed.test(state))){
+     warn('Сделка закрыта. Нет подтверждения оплаты или полного возврата по позиции '+lineId+'.');continue
+    }
+    if(unpaid.test(state)||!refunded&&(!stage&&!partial.test(state)||
        refund&&!['NO_REFUND','CLOSED','NONE'].includes(refund))){
      warn('Проверь статус оплаты или возврата позиции '+lineId+'.');continue
     }
@@ -204,7 +207,8 @@ const CargoTaobao=(()=>{
   if(!u||!['item.taobao.com','detail.tmall.com'].includes(u.hostname)||u.pathname!=='/item.htm'||
      u.searchParams.getAll('id').length!==1||u.searchParams.get('id')!==line.num_iid||
      u.searchParams.getAll('skuId').length!==1)return '';
-  return digits(u.searchParams.get('skuId'))
+  const sku=digits(u.searchParams.get('skuId'));
+  return sku==='0'?'':sku
  }
  // Join the desktop list components by string ID, never by title.
  function buyerOrders(value){
@@ -241,7 +245,7 @@ const CargoTaobao=(()=>{
    const order={tid,created:digits(shop?.orderId)===tid?text(shop?.createTime):'',status,payment,post_fee,orders:lines};
    if(lines.length===1&&lines[0]){
     const item=lines[0],amount=cents(item.payment);
-    item.sku_id||=repeatSku(cells['operations_'+tid]?.events?.buyAgainTao,item);
+    if(!item.sku_id||item.sku_id==='0')item.sku_id=repeatSku(cells['operations_'+tid]?.events?.buyAgainTao,item);
     // Match the actual debit, including domestic shipping exactly once.
     if(amount&&post!==null&&total&&
        (amount+post===total||qty(item.num)>1&&amount*qty(item.num)+post===total))item.payment=payment;

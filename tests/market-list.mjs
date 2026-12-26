@@ -80,7 +80,22 @@ for(const taobao of [false,true]){
   assert.equal(file.cards[0].ready.tracking,'');
   assert.equal(file.cards[0].canTrack,false)
  }
- else assert.equal(r.tracking,'YT12345678');
+ else {
+  assert.equal(r.tracking,'YT12345678');
+  // The list service may also resolve logistics popups. Match both IDs.
+  function logistics(orderId,logisticsBillNo){
+   const xhr=new host.XMLHttpRequest();
+   xhr.open('POST',endpoint);xhr.responseType='json';xhr.status=200;
+   xhr.response={api,data:{data:{result:{logisticsItems:[{orderId,logisticsBillNo,
+    logisticsCompanyName:'中通快递',address:'PRIVATE'}]}}}};
+   xhr.dispatchEvent(new window.Event('load'))
+  }
+  logistics(extra,'YT12345678');logistics(id,'YT99999999');
+  assert.equal((await read()).cards[0].ready.carrier,'');
+  logistics(id,'YT12345678');
+  assert.equal((await read()).cards[0].ready.carrier,'中通快递');
+  assert.ok(!JSON.stringify(await read()).includes('PRIVATE'))
+ }
  assert.ok(!JSON.stringify(result).includes('PRIVATE'));
  await load(endpoint,false);
  assert.equal((await read()).cards.length,0);

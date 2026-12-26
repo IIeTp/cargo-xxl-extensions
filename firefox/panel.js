@@ -266,7 +266,14 @@
   const photo=node('span','','thumbnail'),fallback=()=>photo.replaceChildren(icon('parcel'));
   if(!path){fallback();return photo}
   const pic=node('img');pic.alt='';pic.referrerPolicy='no-referrer';pic.loading='lazy';
-  pic.onerror=fallback;pic.src=market?path:'https://img.pddpic.com/'+path+'?imageMogr2/thumbnail/96x';
+  // Keep the full-size URL in the packet, but avoid decoding dozens of
+  // full-resolution originals just for the picker.
+  if(market?.source==='taobao'&&/^https:\/\/img\.alicdn\.com\/.+\.(?:jpe?g|png)$/i.test(path)){
+   pic.onerror=()=>{pic.onerror=fallback;pic.src=path};
+   pic.src=path+'_200x200.jpg'
+  }else{
+   pic.onerror=fallback;pic.src=market?path:'https://img.pddpic.com/'+path+'?imageMogr2/thumbnail/96x'
+  }
   photo.append(pic);return photo
  }
  // Store ISO days for the China-time filter. Display the same day-first
