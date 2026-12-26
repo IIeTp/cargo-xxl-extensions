@@ -37,7 +37,7 @@ async function lookupParcel(message,sender){
  const data=frame?.result;
  if(frame?.frameId!==0||!data)return {error:'bridge'};
  if(data.error)return {error:['missing','client','timeout','login','limited','mismatch','ambiguous','empty',
-  'denied','api','format','network','sdk','business'].includes(data.error)?data.error:'failed'};
+  'denied','api','format','network','sdk','business','clientId','params','service'].includes(data.error)?data.error:'failed'};
  if(data.orderId!==orderId||typeof data.tracking!=='string'||!/^[A-Z0-9]{6,48}$/.test(data.tracking)||
     typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};
  return {orderId,tracking:data.tracking,carrier:data.carrier,signed:data.signed===true}

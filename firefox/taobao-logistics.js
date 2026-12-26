@@ -15,8 +15,12 @@ async function taobaoLogistics(orderId){
   if(/SESSION|LOGIN/.test(code))return {error:'login'};
   if(/AUTH|FORBIDDEN|PERMISSION|ILLEGAL_ACCESS|ACCESS_DENIED|TOKEN|SIGN_ERROR/.test(code))return {error:'denied'};
   if(/API_NOT_FOUND|API_NOT_EXIST|API_VERSION/.test(code))return {error:'api'};
+  if(/TTID|APPKEY|APP_KEY/.test(code))return {error:'clientId'};
+  if(/PARAM|ARGUMENT/.test(code))return {error:'params'};
+  if(/SERVICE_FAULT|SERVICE_UNAVAILABLE|SYSTEM_BUSY/.test(code))return {error:'service'};
+  if(/DATA_PARSE|INVALID_JSON/.test(code))return {error:'format'};
   if(/TIMEOUT/.test(code))return {error:'timeout'};
-  if(/NETWORK|ABORT|REQUEST_ERROR/.test(code))return {error:'network'};
+  if(/NETWORK|ABORT|REQUEST_ERROR|LOAD_ERROR/.test(code))return {error:'network'};
   if(/NOT_EXIST|NOT_FOUND|NO_LOGISTIC|NO_PACKAGE|EMPTY/.test(code))return {error:'empty'};
   if(/^FAIL_BIZ_/.test(code))return {error:'business'};
   if(!code)return {error:'sdk'};
@@ -26,7 +30,10 @@ async function taobaoLogistics(orderId){
  try{
   const result=await Promise.race([
    new Promise((resolve,reject)=>{
-    const task=client.request({api,v:'1.0',type:'get',dataType:'json',data:{orderId},timeout:10000},resolve,reject);
+    // The desktop logistics viewer uses the site's JSONP transport, unlike
+    // the order list. MTOP manages the request and parses the response.
+    const task=client.request({api,v:'1.0',type:'GET',dataType:'jsonp',needLogin:true,
+     data:{orderId},timeout:10000},resolve,reject);
     if(typeof task?.then==='function')task.then(resolve,reject)
    }),
    new Promise(resolve=>{timer=setTimeout(()=>resolve(null),12000)})

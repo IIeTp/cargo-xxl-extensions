@@ -92,6 +92,12 @@ async function checkShopPanels(browser,folder){
    await button('Снять').click();
    assert.ok(!await button('Получить треки').isEnabled());
    await button('Выбрать все').click();
+   await button('Собрать выбранные').click();
+   await button('К выбору заказов').click();
+   assert.equal(await section.locator('.items input:checked').count(),1);
+   await button('Собрать выбранные').click();
+   assert.ok(await button('Продолжить без трека · 1').isVisible());
+   assert.equal(await p.evaluate(()=>window.lookups),0);
    await button('Получить треки').click();
    await section.getByText('SF12008999',{exact:true}).waitFor();
    assert.equal(await p.evaluate(()=>window.lookups),1)
@@ -155,8 +161,11 @@ async function checkShopPanels(browser,folder){
    await section.getByText('SF12008999',{exact:true}).waitFor();
    assert.equal(await p.evaluate(()=>window.lookups),2);
    await button('Собрать выбранные').click();
+   await button('Продолжить без трека · 1').click();
+   assert.equal(await p.evaluate(()=>window.lookups),2);
    const [filtered]=await Promise.all([p.waitForEvent('download'),button('Скачать JSON').click()]);
    const rows=JSON.parse(fs.readFileSync(await filtered.path())).rows;
+   assert.deepEqual(rows.map(r=>r.tracking).sort(),['','SF12008999']);
    assert.deepEqual(rows.map(r=>r.date.slice(0,10)).sort(),['2026-03-08','2026-03-09']);
    await button('Очистить и начать заново').click();
    await p.evaluate(()=>{window.lookups=0});

@@ -558,7 +558,7 @@
     results.append(node('p',limited?'За этот период заказов пока нет. Проверь даты и загруженные страницы.':
      'Открой «Мои заказы» и дождись появления покупок.','notice'));return
    }
-   results.append(orderList(cards,viewFor))
+   results.append(orderList(cards,viewFor,()=>choose(note,source)))
   }
   render()
  }
@@ -630,6 +630,8 @@
    login:'Проверь вход в Taobao.',limited:'Taobao ограничил запросы. Проверь уведомления магазина.',
    bridge:'Не удалось запустить проверку в этой вкладке. Обнови расширение и страницу.',
    denied:'Taobao отклонил доступ к логистике.',api:'Метод логистики Taobao недоступен.',
+   clientId:'Taobao не принял идентификатор клиента.',params:'Taobao отклонил параметры запроса.',
+   service:'Сервис доставки Taobao временно недоступен.',
    network:'Ошибка сети при запросе логистики.',sdk:'Клиент Taobao не вернул ответ API.',
    format:'Неожиданный формат ответа логистики Taobao.',business:'Taobao не выдал доставку по этому заказу.',
    timeout:'Taobao не ответил вовремя.',mismatch:'Номер заказа или трек не совпадает.',
@@ -673,7 +675,7 @@
    else{
     const reason=result?.error||(result?'failed':'bridge');
     failures.push('№ '+orderId+' · '+(errors[reason]||errors.failed));
-    if(['login','limited','client','missing','mismatch','denied','api','bridge','format','sdk'].includes(reason))break;
+    if(['login','limited','client','missing','mismatch','denied','api','bridge','format','sdk','clientId','params'].includes(reason))break;
     consecutive=['failed','timeout','network','business'].includes(reason)?consecutive+1:0;
     if(consecutive>=3)break
    }
@@ -698,12 +700,22 @@
     list,apply,button('Пропустить',()=>resolve([])))
   })
  }
- function orderList(cards,viewFor){
+ function orderList(cards,viewFor,back){
   const options=cards.filter(c=>c.ready),bar=node('div','','bar'),list=node('div','','items'),total=node('div','','summary');
   const content=document.createDocumentFragment();
   list.tabIndex=0;list.setAttribute('role','group');list.setAttribute('aria-label',options.length?'Заказы за выбранный период':'Причины пропуска');
   total.setAttribute('aria-live','polite');total.setAttribute('aria-atomic','true');
-  const collect=button('Собрать выбранные',()=>start(options.filter(c=>selected(c.ready))),'primary','next');
+  const collect=button('Собрать выбранные',()=>{
+   const picked=options.filter(c=>selected(c.ready));
+   const missing=lookup&&picked.filter(c=>c.canTrack).length;
+   if(!missing)return start(picked);
+   heading('Доставка Taobao');
+   panel.append(node('strong','Отправленные позиции без трека · '+missing+' из '+picked.length),
+    node('p','Можно запросить номера в Taobao. Если продолжить сейчас, эти позиции будут переданы без трека.'),
+    button('Получить треки',()=>lookupTracks(picked),'primary','truck'),
+    button('Продолжить без трека · '+missing,()=>start(picked)),
+    button('К выбору заказов',back,'plain','back'))
+  },'primary','next');
   const lookup=market?.source==='taobao'&&!importFile&&options.some(c=>c.canTrack)?
    button('Получить треки',()=>lookupTracks(options),'','truck'):null;
   if(lookup)lookup.title='Для отправленных заказов без трека. Состав общих посылок надо подтвердить.';
