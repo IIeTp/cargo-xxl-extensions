@@ -55,9 +55,23 @@ const CargoMarket=(()=>{
     }
    }catch{/* A page may dispatch unrelated events with the same name. */}
   }
+  function pageInfo(event){
+   if(typeof event.detail!=='string'||event.detail.length>256)return;
+   try{
+    const data=JSON.parse(event.detail),info={};
+    for(const key of ['index','pages','total','size']){
+     if(Number.isSafeInteger(data[key])&&data[key]>0)info[key]=data[key]
+    }
+    orders.info=info
+   }catch{}
+  }
   document.addEventListener('cargo-xxl-market',receive);
+  document.addEventListener('cargo-xxl-page-info',pageInfo);
   try{document.dispatchEvent(new CustomEvent('cargo-xxl-read-market',{detail:JSON.stringify([...wanted])}))}
-  finally{document.removeEventListener('cargo-xxl-market',receive)}
+  finally{
+   document.removeEventListener('cargo-xxl-market',receive);
+   document.removeEventListener('cargo-xxl-page-info',pageInfo)
+  }
   return orders
  }
  // Only retain successful matches in the source tab. The ID includes the
@@ -68,9 +82,22 @@ const CargoMarket=(()=>{
   deliveries.set(row.id,{tracking:parcel.tracking,carrier:parcel.carrier,signed:parcel.signed===true});
   return true
  }
+ function withDelivery(card){
+  const parcel=card.canTrack&&deliveries.get(card.id);
+  if(!parcel)return card;
+  const row={...card.ready,tracking:parcel.tracking,carrier:parcel.carrier||card.ready.carrier};
+  if(parcel.signed&&row.stage==='transit')row.stage='signed';
+  return {...card,item:row,ready:row,canTrack:false}
+ }
  async function snapshot(account,file,known){
   if(!validAccount(account))throw Error('Проверь метку аккаунта.');
-  const result=file?adapter.fromJSON(file):adapter.scan(document,lookup);
+  let page={};
+  const result=file?adapter.fromJSON(file):adapter.scan(document,ids=>{
+   const orders=lookup(ids);
+   const visible=[...new Set(ids.filter(validId))];
+   page={...orders.info,ids:visible,matched:orders.size};
+   return orders
+  });
   const items=new Map(),conflicts=new Set(),issues=[...result.issues];
   for(const raw of result.rows){
    const item=normalize(raw,account);
@@ -86,17 +113,12 @@ const CargoMarket=(()=>{
   const cards=[];
   for(const row of items.values()){
    row.id=await identify(account,row.orderId,row.lineId);
-   const eligible=tb&&!file&&result.trackable?.has(row.orderId)&&!row.tracking&&!row.parcels&&
+   const confirm=!!result.review?.has(row.orderId);
+   const eligible=tb&&!file&&(result.trackable?.has(row.orderId)||confirm)&&!row.tracking&&!row.parcels&&
     ['completed','transit','signed'].includes(row.stage);
-   const delivery=eligible&&deliveries.get(row.id);
-   if(delivery){
-    row.tracking=delivery.tracking;
-    row.carrier=delivery.carrier||row.carrier;
-    if(delivery.signed&&row.stage==='transit')row.stage='signed'
-   }
-   cards.push({item:row,ready:row,id:row.id,day:row.date.slice(0,10),canTrack:!!eligible&&!delivery})
+   cards.push(withDelivery({item:row,ready:row,id:row.id,day:row.date.slice(0,10),canTrack:!!eligible,confirm}))
   }
-  return {cards,page:{},issues}
+  return {cards,page,issues}
  }
- return {name,source,parse,snapshot,validAccount,identify,remember}
+ return {name,source,parse,snapshot,validAccount,identify,remember,withDelivery}
 })();

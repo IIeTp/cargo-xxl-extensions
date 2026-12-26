@@ -92,6 +92,7 @@
       "js": [
         "market-1688.js",
         "market.js",
+        "market-pages.js",
         "panel-style.js",
         "panel.js"
       ],
@@ -104,6 +105,7 @@
       "js": [
         "market-taobao.js",
         "market.js",
+        "market-pages.js",
         "panel-style.js",
         "panel.js"
       ],

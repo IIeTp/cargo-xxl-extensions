@@ -721,3 +721,4 @@ await import('./market-1688.mjs');
 await import('./market-bridge.mjs');
 await import('./market-list.mjs');
 await import('./taobao-logistics.mjs');
+await import('./market-pages.mjs');

@@ -9,8 +9,9 @@ async function taobaoLogistics(orderId){
  const api='mtop.taobao.logistics.detailorlist.query';
  function failure(packet){
   const code=String(packet?.ret?.[0]||'').split('::')[0];
-  if(/SESSION|LOGIN|AUTH/.test(code))return {error:'login'};
-  if(/VALIDATE|LIMIT|TRAFFIC|FREQUENT|RISK/.test(code))return {error:'limited'};
+  if(/SESSION|LOGIN|AUTH|UNAUTHORIZED|FORBIDDEN|PERMISSION/.test(code))return {error:'login'};
+  if(/VALIDATE|LIMIT|TRAFFIC|FREQUENT|RISK|CAPTCHA|THROTTL/.test(code))return {error:'limited'};
+  if(/NOT_EXIST|NOT_FOUND|NO_LOGISTIC|NO_PACKAGE|EMPTY/.test(code))return {error:'empty'};
   return {error:'failed'}
  }
  let timer;
@@ -25,6 +26,7 @@ async function taobaoLogistics(orderId){
   if(!result)return {error:'timeout'};
   if(result.api!==api||result.v!=='1.0'||!/^SUCCESS(?:$|::)/.test(result.ret?.[0]))return failure(result);
   const info=result.data?.global?.utData,cells=result.data?.data;
+  if(!info&&!cells?.package&&!cells?.popupBodyCompony)return {error:'empty'};
   if(info?.orderId!==orderId)return {error:'mismatch'};
   const carrier=cells?.popupBodyCompony?.fields,parcel=cells?.package?.fields;
   if(!carrier?.mailNo||!info.mailNo)return {error:'empty'};

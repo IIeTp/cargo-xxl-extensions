@@ -41,7 +41,10 @@ const CargoTaobao=(()=>{
   if(!u||!/^([a-z0-9-]+\.)+alicdn\.com$/.test(u.hostname)||!/^\/(?:[\w./!-]|%21)+$/.test(u.pathname)||
      /\.\.|\/\//.test(u.pathname))return '';
   // AliCDN uses !! in object names. Encode it for existing Cargo XXL servers.
-  const path='https://'+u.hostname+u.pathname.replaceAll('!','%21');
+  // Only remove an AliCDN resizing suffix following a complete image name.
+  const file=u.hostname==='img.alicdn.com'?
+   u.pathname.replace(/(\.(?:png|jpe?g|webp))_\d{2,4}x\d{2,4}\.(?:jpg|webp)(?:_\.webp)?$/i,'$1'):u.pathname;
+  const path='https://'+u.hostname+file.replaceAll('!','%21');
   return path.length<=512?path:''
  }
  function linePicture(links,block){
@@ -194,8 +197,16 @@ const CargoTaobao=(()=>{
   }
   return {rows,issues}
  }
- // The desktop list has separate title, payment and line components.
- // Join by the original string IDs, never by component order or item title.
+ // Never invoke the repeat-purchase action. Its product must match exactly.
+ function repeatSku(action,line){
+  if(!line?.num_iid||!Array.isArray(action)||action.length!==1)return '';
+  const u=url(action[0]?.fields?.url);
+  if(!u||!['item.taobao.com','detail.tmall.com'].includes(u.hostname)||u.pathname!=='/item.htm'||
+     u.searchParams.getAll('id').length!==1||u.searchParams.get('id')!==line.num_iid||
+     u.searchParams.getAll('skuId').length!==1)return '';
+  return digits(u.searchParams.get('skuId'))
+ }
+ // Join the desktop list components by string ID, never by title.
  function buyerOrders(value){
   if(value?.api!=='mtop.taobao.order.queryboughtlistv2')return null;
   const cells=value.data?.data;
@@ -217,6 +228,12 @@ const CargoTaobao=(()=>{
     payment:text(item.priceInfo?.actualTotalFee),refund_status:text(item.refundStatus)})
   }
   const orders=[];
+  const pager=cells.pagination?.fields;
+  if(pager){
+   orders.total=pager.totalNum;
+   orders.index=pager.currentPage;
+   orders.pages=Math.ceil(Number(pager.totalNum)/Number(pager.pageSize))
+  }
   for(const [tid,lines] of groups){
    const shop=cells['shopInfo_'+tid]?.fields,pay=cells['orderPayment_'+tid]?.fields;
    const payment=text(pay?.actualFee?.value),post_fee=text(pay?.pcPostFee?.value);
@@ -224,6 +241,7 @@ const CargoTaobao=(()=>{
    const order={tid,created:digits(shop?.orderId)===tid?text(shop?.createTime):'',status,payment,post_fee,orders:lines};
    if(lines.length===1&&lines[0]){
     const item=lines[0],amount=cents(item.payment);
+    item.sku_id||=repeatSku(cells['operations_'+tid]?.events?.buyAgainTao,item);
     // Match the actual debit, including domestic shipping exactly once.
     if(amount&&post&&amount+post===total)item.payment=payment;
     if(item.refund_status==='退款成功'){
@@ -369,6 +387,7 @@ const CargoTaobao=(()=>{
     const item=matches[0];
     if(item.oid!==line.oid)previous.set(order.tid+'/'+line.oid,item.oid);
     line.pic_path||=item.pic_path;
+    if(line.num_iid&&line.num_iid===item.num_iid)line.sku_id||=digits(item.sku_id);
     line.invoice_no||=item.invoice_no;
     line.logistics_company||=item.logistics_company;
     for(const box of order.combine_logistics_details){
@@ -380,14 +399,17 @@ const CargoTaobao=(()=>{
   const result=parse(resolved);
   // The detail API links a parcel to the parent order only. Check the
   // complete order before any date filters, selection or rejected lines.
-  const eligible=new Set();
+  const eligible=new Set(),review=new Set();
   for(const order of resolved){
    const lines=list(order.orders,'order');
-   if(lines.length!==1||!lines[0]||qty(lines[0].num)!==1||order.sid||lines[0].invoice_no||
-      order.combine_logistics_details?.length||partial.test(order.status)||order.is_part_consign)continue;
-   if(doc.getElementById('shopOrderContainer_'+order.tid))eligible.add(order.tid)
+   if(!lines.length||lines.some(i=>!i||i.invoice_no||!qty(i.num)||i.refund_status&&i.refund_status!=='NO_REFUND')||
+      order.sid||order.combine_logistics_details?.length||partial.test(order.status)||order.is_part_consign||
+      !doc.getElementById('shopOrderContainer_'+order.tid))continue;
+   // A parent-level number for several items must be confirmed by the buyer.
+   (lines.length===1&&qty(lines[0].num)===1?eligible:review).add(order.tid)
   }
   result.trackable=eligible;
+  result.review=review;
   for(const row of result.rows){
    const legacy=previous.get(row.orderId+'/'+row.lineId);
    if(legacy)row.previousLineId=legacy

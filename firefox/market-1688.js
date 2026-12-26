@@ -185,8 +185,10 @@ const Cargo1688=(()=>{
   const raw=value.data?.data?.result;
   let page;
   try{page=typeof raw==='string'?JSON.parse(raw):raw}catch{return []}
-  if(page?.success!==true)return [];
+  if(page?.success!==true||!Array.isArray(page.data?.data))return null;
   const orders=[];
+  orders.pages=page.data.pages;
+  orders.total=page.data.total;
   for(const order of list(page.data?.data)){
    const idOfStr=numeric(order?.idStr)||numeric(order?.id);
    if(!idOfStr)continue;
@@ -213,7 +215,11 @@ const Cargo1688=(()=>{
      skuInfos:list(e.specInfo?.specItems).map(s=>({name:text(s?.specName),value:text(s?.specValue)})),
      itemAmount:reconciled?(Number(amount)/100).toFixed(2):''});
     const tracking=text(ext?.trackingNo);
-    if(tracking)logisticsItems.push({subItemIds:line,logisticsBillNo:tracking,status:text(ext.lgType)})
+    if(tracking){
+     const agrees=!ext.logisticsBillNo||text(ext.logisticsBillNo)===tracking;
+     logisticsItems.push({subItemIds:line,logisticsBillNo:tracking,status:text(ext.lgType),
+      logisticsCompanyName:agrees?text(ext.logisticsCompanyName||ext.expressCompanyName||ext.carrierName):''})
+    }
    }
    orders.push({baseInfo,productItems,logisticsItems})
   }

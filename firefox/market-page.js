@@ -8,7 +8,7 @@
  const endpoint=tb?'https://h5api.m.taobao.com/h5/mtop.taobao.order.queryboughtlistv2/1.0/':
   'https://h5api.m.1688.com/h5/mtop.1688.trading.dataline.service/1.0/';
  const current=new Map();
- let sequence=0;
+ let sequence=0,applied=0,meta={};
  function isList(input){
   try{
    const url=new URL(typeof input==='string'?input:input?.url||input?.href,location.href);
@@ -16,18 +16,23 @@
   }catch{return false}
  }
  function remember(version,data){
-  if(version!==sequence)return;
-  current.clear();
+  if(version<applied)return;
   try{
    if(typeof data==='string'){
     if(data.length>4*1024*1024)return;
     data=JSON.parse(data)
    }
-   for(const order of adapter.buyerOrders(data)||[]){
+   // 1688 uses the same service for unrelated requests, including badges.
+   const orders=adapter.buyerOrders(data);
+   if(!orders||!orders.length&&!Number.isSafeInteger(orders.total))return;
+   applied=version;
+   current.clear();
+   meta={index:Number(orders.index),pages:Number(orders.pages),total:Number(orders.total),size:orders.length};
+   for(const order of orders){
     const id=adapter.orderKey(order);
     if(id)current.set(id,order)
    }
-  }catch{current.clear()}
+  }catch{/* Leave the last valid list available. */}
  }
  const xhr=window.XMLHttpRequest?.prototype,open=xhr?.open;
  if(open)xhr.open=function(method,url){
@@ -35,7 +40,7 @@
   if(isList(url)){
    const version=++sequence;
    this.addEventListener('load',()=>{
-    if(version!==sequence||this.status!==200||!isList(this.responseURL))return;
+    if(version<applied||this.status!==200||!isList(this.responseURL))return;
     if(['','text','json'].includes(this.responseType))remember(version,this.response)
    },{once:true})
   }
@@ -47,7 +52,7 @@
   if(isList(input)){
    const version=++sequence;
    result.then(async response=>{
-    if(version===sequence&&response.ok&&isList(response.url))remember(version,await response.clone().text())
+    if(version>=applied&&response.ok&&isList(response.url))remember(version,await response.clone().text())
    }).catch(()=>{})
   }
   return result
@@ -58,6 +63,7 @@
    const ids=JSON.parse(event.detail);
    if(!Array.isArray(ids))return;
    const orders=[...new Set(ids)].map(id=>current.get(id)).filter(Boolean);
+   if(orders.length)document.dispatchEvent(new CustomEvent('cargo-xxl-page-info',{detail:JSON.stringify(meta)}));
    document.dispatchEvent(new CustomEvent('cargo-xxl-market',{detail:JSON.stringify(orders)}))
   }catch{/* Ignore unrelated page events. */}
  })
