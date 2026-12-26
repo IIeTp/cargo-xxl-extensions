@@ -51,8 +51,8 @@ const CargoPages=(()=>{
   return {cards:Array.from(rows.values(),CargoMarket.withDelivery),issues,
    page:{...group.parts[group.at].page,loaded:group.parts.length,count:ids.size}}
  }
- async function turn(group,forward,read,active){
-  const current=group.parts[group.at],before=signature(current);
+ async function turn(current,forward,read,active){
+  const before=signature(current);
   const controlEl=control(forward);
   if(!controlEl)return null;
   controlEl.click();
@@ -72,21 +72,31 @@ const CargoPages=(()=>{
  }
  async function collect(account,read,active,progress){
   batch=null;
-  const first=await read();
-  if(!complete(first))return 'Дождись полной загрузки первой страницы и повтори.';
+  let first=await read();
+  if(!complete(first))return 'Дождись полной загрузки страницы и повтори.';
   if(!active())return '';
+  // An earlier search or a logistics lookup can leave the tab in the
+  // middle. 1688 does not always return the current page number.
+  const back=new Set([signature(first)]);
+  while(first.page.index!==1&&(first.page.index||control(false))){
+   const previous=await turn(first,false,read,active);
+   if(!active())return '';
+   if(!previous||back.has(signature(previous)))return 'Поиск неполный. Открой первую страницу заказов и повтори.';
+   back.add(signature(previous));
+   first=previous
+  }
   const group={account,parts:[first],at:0};
   batch=group;
   const visited=new Set([signature(first)]),seen=new Set(first.page.ids);
   for(;active()&&batch===group;){
-   const current=group.parts[group.at].page;
-   progress(group.parts.length,seen.size,current.total);
+   const part=group.parts[group.at],current=part.page;
+   progress(group.parts.length,seen.size,current.total,part.cards);
    if(current.index&&current.index===current.pages||current.total&&seen.size>=current.total)break;
    if(!control(true)){
     if(current.total&&seen.size<current.total)return 'Следующая страница недоступна. Собрана только часть заказов.';
     break
    }
-   const next=await turn(group,true,read,active);
+   const next=await turn(part,true,read,active);
    if(!active()||batch!==group)return '';
    if(!next||visited.has(signature(next))||next.page.ids.every(id=>seen.has(id)))
     return 'Список не обновился. Проверь страницу магазина.';
@@ -94,6 +104,8 @@ const CargoPages=(()=>{
    visited.add(signature(next));group.at=group.parts.push(next)-1;
    await pause(350)
   }
+  const total=group.parts[group.at].page.total;
+  if(total&&seen.size<total)return 'Поиск неполный. Прочитано заказов · '+seen.size+' из '+total+'. Повтори поиск.';
   return 'Собрано страниц · '+group.parts.length+' · Заказов · '+seen.size
  }
  async function read(account,raw){
@@ -124,7 +136,7 @@ const CargoPages=(()=>{
   if(to<0)return false;
   while(group.at!==to){
    const i=group.at+(to>group.at?1:-1);
-   const page=await turn(group,to>group.at,read,active);
+   const page=await turn(group.parts[group.at],to>group.at,read,active);
    if(!active()||batch!==group||!page||signature(page)!==signature(group.parts[i]))return false;
    group.parts[i]=page;group.at=i
   }

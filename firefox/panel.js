@@ -89,7 +89,10 @@
   const head=node('header'),intro=node('div','','title'),words=node('div'),tools=node('div','','commands');
   words.append(node('h2','Cargo XXL'),node('small',title));
   intro.append(icon('brand'),words);
-  if(allowRefresh)tools.append(button('Обновить',refresh,'icon','refresh'));
+  if(allowRefresh)tools.append(button('Обновить',()=>{
+   if(market){importFile=null;CargoPages.reset()}
+   return refresh()
+  },'icon','refresh'));
   tools.append(button('Свернуть',compact,'icon','minimize'));
   head.append(intro,tools);panel.append(head)
  }
@@ -404,8 +407,8 @@
  }
  async function collectPages(){
   const token=++loadToken,active=()=>token===loadToken;
-  heading('Загрузка страниц · '+shopName);
-  const status=node('p','Читаю открытый список…');
+  heading('Поиск заказов · '+periodLabel());
+  const status=node('p','Ищу начало списка '+shopName+'…'),found=new Set();
   status.setAttribute('role','status');
   async function finish(note){
    if(!active())return;
@@ -413,8 +416,11 @@
    if(end===loadToken)choose(note,snapshot)
   }
   panel.append(status,button('Остановить',()=>finish('Загрузка остановлена.')));
-  const note=await CargoPages.collect(shopAccount,readCurrent,active,(pages,count,total)=>{
-   status.textContent='Страниц · '+pages+' · Заказов · '+count+(total?' из '+total:'')
+  const note=await CargoPages.collect(shopAccount,readCurrent,active,(pages,count,total,cards)=>{
+   for(const {ready} of cards){
+    if(ready&&(!requested||requested.has(ready.id))&&inRange(ready.date.slice(0,10)))found.add(ready.id)
+   }
+   status.textContent='Страниц · '+pages+' · Заказов · '+count+(total?' из '+total:'')+' · Найдено позиций · '+found.size
   }).catch(()=> 'Не удалось прочитать следующую страницу.');
   await finish(note)
  }
@@ -444,8 +450,8 @@
   inputs.append(start.field,end.field);
   const from=start.input,to=end.input;
   const reset=button('Сбросить',()=>{from.value=to.value='';filter()},'plain');
-  const find=market?button('Обновить список',async()=>{importFile=null;CargoPages.reset();await refresh()},'more','refresh'):
-   button('Найти заказы',loadMore,'more','search');
+  const find=importFile?button('К заказам',async()=>{importFile=null;CargoPages.reset();await refresh()},'more','back'):
+   button('Найти заказы',market?collectPages:loadMore,'more','search');
   title.append(node('strong','Дата заказа · Китай'),reset);
   dates.append(title,inputs,find);
   const calendar=dateCalendar(dates,find,results,filter);
@@ -486,11 +492,10 @@
     const info=loaded?'Загружено страниц · '+loaded:index&&pages?'Страница '+index+' из '+pages:'Открытая страница';
     const number=count||ids?.length||0;
     dates.append(node('small',info+' · Заказов '+number+(total?' из '+total:'')));
-    if((!total||number<total)&&(!index||index<pages))dates.append(button('Загрузить следующие страницы',collectPages,'more','down'));
     if(market.source==='1688'&&ready.some(c=>c.ready.tracking&&!c.ready.carrier)){
      dates.append(button('Считать перевозчиков',watchCarriers,'plain','truck'))
     }
-   }else dates.append(node('small','Источник — файл JSON. Для возврата к странице нажми «Обновить список».'));
+   }else dates.append(node('small','Источник — файл JSON. Для возврата к списку магазина нажми «К заказам».'));
    if(source.issues.length){
     const warnings=node('details');
     warnings.append(node('summary','Замечания · '+source.issues.length));
