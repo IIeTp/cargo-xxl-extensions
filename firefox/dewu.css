@@ -1,0 +1,44 @@
+.dewu{width:min(100%,900px);padding:clamp(16px,4vw,36px);margin:auto;overflow-wrap:anywhere}
+.dewu > header{min-height:44px;margin-bottom:20px}
+#dewu-logout{margin-left:auto}
+.dewu section{border:0;margin:0;padding:0}
+.dewu .dewu-card{padding:clamp(14px,4vw,24px);border:1px solid var(--line);border-radius:var(--radius-box);background:var(--surface);box-shadow:var(--shadow-card)}
+#dewu-login{max-width:530px;margin-inline:auto}
+.dewu fieldset{display:grid;gap:12px;min-width:0;margin:0;padding:0;border:0}
+.dewu-phone-row{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:10px}
+.dewu input{font-size:16px}
+.dewu-muted{color:var(--muted)}
+.dewu-error{color:var(--alert);background:var(--alert-soft);padding:10px 12px;border-radius:var(--radius-field)}
+.dewu [role="alert"]:empty,.dewu [role="status"]:empty{padding:0;margin:0}
+.dewu [role="alert"]:not(:empty),.dewu [role="status"]:not(:empty){margin-top:10px}
+#dewu-order-list{display:grid;gap:12px;margin-top:12px}
+#dewu-order-list:empty{margin:0}
+#dewu-more{margin-top:10px}
+.dewu-order h3,.dewu-order h4{margin:0;font-size:1em}
+.dewu-order h3{font-size:1.1em}
+.dewu-order-meta,.dewu-order-item,.dewu-order-actions{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.dewu-order-meta,.dewu-order-actions,.dewu-order-item,.dewu-order-block{margin-top:12px}
+.dewu-badge{background:var(--tint);color:var(--accent-strong);padding:4px 10px;border-radius:var(--radius-pill);font-size:var(--label-size);font-weight:630}
+.dewu-amount{margin-left:auto}
+.dewu-order-item img{display:block;width:64px;height:64px;flex:none;object-fit:contain;background:var(--soft);border-radius:var(--radius-sm)}
+.dewu-order-item > div{flex:1;min-width:min(100%,145px)}
+.dewu-order-block{border-top:1px solid var(--line);padding-top:10px}
+.dewu-order-block:empty{display:none}
+.dewu-order-fields{margin:6px 0;display:grid;grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px}
+.dewu-order-fields dt{color:var(--muted);max-width:24ch}
+.dewu-order-fields dd{margin:0;min-width:0}
+.dewu-order ol{margin:4px 0;padding-left:22px}
+.dewu-order li + li{margin-top:6px}
+.dewu-order details{margin-top:12px}
+.dewu-order summary{color:var(--accent-strong);cursor:pointer}
+.dewu-order pre{padding:10px;overflow:auto;max-height:24rem;background:var(--soft);border-radius:var(--radius-sm);white-space:pre-wrap}
+@media (max-width:440px){
+ .dewu-order-fields{grid-template-columns:minmax(0,1fr);gap:2px}
+ .dewu-order-fields dd + dt{margin-top:6px}
+ .dewu-phone-row{grid-template-columns:minmax(5rem,1fr) minmax(0,2fr)}
+}
+#dewu-captcha{max-width:530px;margin:12px auto 0}
+.dewu-captcha .line{align-items:center}
+#dewu-captcha-close{margin-left:auto}
+#dewu-captcha-frame{display:block;width:100%;min-height:360px;margin-top:12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--soft)}
+#dewu-captcha[hidden]{display:none}
