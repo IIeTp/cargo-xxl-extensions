@@ -138,11 +138,11 @@ const json=body=>({
   await page.locator('#dewu-fields').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('#dewu-fields').disabled);
   assert.equal(await page.locator('#dewu-form input[type=password]').count(),0);
-  await page.locator('#dewu-country').fill('1');
-  await page.locator('#dewu-phone').fill(phone);
+  await page.locator('#dewu-phone').fill('+1 '+phone);
   const send=page.locator('#dewu-send-code');
   await send.click();
-  await page.getByText('Код отправлен',{exact:true}).waitFor();
+  await page.locator('#dewu-code').waitFor();
+  assert.match(await page.locator('#dewu-prompt').textContent(),/Код отправлен.*0142/);
   assert.equal(await send.isDisabled(),true);
   assert.match(await send.textContent(),/Отправить повторно/);
   assert.equal(captchaRouteHits,0);
@@ -169,7 +169,12 @@ const json=body=>({
   await page.locator('#dewu-orders').waitFor({state:'visible'});
   const card=page.locator('#dewu-order-list .dewu-order').first();
   await card.waitFor({state:'visible'});
-  const text=await card.textContent();
+  assert.match(await card.textContent(),/Кроссовки Nike/);
+  assert.equal(await card.locator('input[type=checkbox]').count(),1);
+  await card.locator('.dw-open').click();
+  const dialog=page.locator('dialog.dw-dialog[open]');
+  await dialog.waitFor();
+  const text=await dialog.textContent();
   assert.match(text,/DW-0001/);
   assert.match(text,/В пути/);
   assert.match(text,/15,99 ¥/);

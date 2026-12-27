@@ -33,8 +33,42 @@ function mount(api,globals={}){
  for(const name of ['localStorage','sessionStorage']){
   Object.defineProperty(win,name,{get(){storageAccesses.push(name);throw Error(name+' must not be used')}});
  }
- vm.runInNewContext(source('dewu.js'),{document,window:win,setTimeout,clearTimeout,...globals});
+ // Linkedom has no layout or dialog API. Real dimensions and scrolling are
+ // exercised separately in the two browsers, from the release archives.
  const get=id=>document.getElementById('dewu-'+id);
+ win.innerHeight=800;
+ Object.defineProperty(document,'scrollingElement',{value:document.documentElement});
+ document.documentElement.scrollTop=0;
+ Object.defineProperty(get('order-list'),'clientWidth',{value:1000});
+ const elements=domWindow.HTMLElement.prototype;
+ elements.showModal=function(){this.open=true};
+ elements.close=function(){this.open=false;this.onclose?.()};
+ let now=Date.now();
+ const {Date:clock,...overrides}=globals;
+ const context=vm.createContext({
+  document,window:win,chrome:{runtime:{}},URL,
+  Date:class extends Date{static now(){return clock?clock.now():now}},
+  setTimeout:(fn,delay)=>setTimeout(fn,delay).unref(),clearTimeout,
+  ResizeObserver:class{observe(){} unobserve(){} disconnect(){}},
+  getComputedStyle:()=>({gridTemplateColumns:'500px 500px',rowGap:'12px'}),
+  requestAnimationFrame:()=>1,cancelAnimationFrame(){},...overrides
+ });
+ if(api&&!api.sendCaptcha)api.sendCaptcha=async()=>{};
+ for(const file of ['dewu-window.js','dewu-selection.js','dewu-transfer.js','dewu.js'])
+  vm.runInContext(source(file),context,{filename:file});
+ get.requestCode=async phone=>{
+  if(get('sms-field').hidden){
+   now+=60001;
+   get('change-number').onclick();
+   get('phone').value='+1 '+phone;
+   await get('send-code').onclick();
+   assert.equal(get('sms-field').hidden,false)
+  }
+ };
+ get.openCard=()=>{
+  get('order-list').querySelector('.dw-inspect').onclick();
+  return get('orders').querySelector('dialog:not(.dw-review)')
+ };
  get.posted=posted;
  get.frame=frame;
  get.assertPrivate=secrets=>{
@@ -78,15 +112,9 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(send.textContent,'Получить код');
  get('phone').value='ABC';
  await send.onclick();
- assert.match(get('login-error').textContent,/Введите номер телефона/);
+ assert.match(get('login-error').textContent,/Введите номер с кодом страны/);
  assert.deepEqual(sends,[]);
- get('country').value='+1';get('phone').value='(202) 555-0142';
- get('code').value='oops';
- await get('form').onsubmit(submitEvent);
- assert.match(get('login-error').textContent,/Введите код из SMS/);
- assert.deepEqual(logins,[]);
- get('code').value='';
-
+ get('phone').value='+1 (202) 555-0142';
  await send.onclick();
  assert.match(get('login-error').textContent,/Не удалось отправить код/);
  assert.doesNotMatch(get('login-error').textContent,/2025550142/);
@@ -94,9 +122,17 @@ const settle=async()=>{await tick();await tick()};
  await send.onclick();
  const recipient={phone:'2025550142',countryCode:'1'};
  assert.deepEqual(sends,[recipient,recipient]);
- assert.equal(get('login-status').textContent,'Код отправлен');
+ assert.match(get('prompt').textContent,/Код отправлен на номер •••• 014[24]/);
+ assert.equal(get('sms-field').hidden,false);
  assert.equal(get('login-error').textContent,'');
  assert.equal(get('fields').disabled,false,'the form must accept the SMS code during the cooldown');
+ get('code').value='oops';
+ await get('form').onsubmit(submitEvent);
+ assert.match(get('login-error').textContent,/Введите код из SMS/);
+ assert.deepEqual(logins,[]);
+ get('code').value='';
+
+
  assert.equal(get.frame.hasAttribute('src'),false,'sending a code must not load captcha');
  assert.equal(send.disabled,true);
  assert.match(send.textContent,/60 с/);
@@ -138,7 +174,7 @@ const settle=async()=>{await tick();await tick()};
   logout:async()=>{}
  },{Date:{now:()=>now},setTimeout(fn){nextTick=fn}});
  await tick();
- get('phone').value='2025550144';
+ get('phone').value='+1 2025550144';
  const pending=get('send-code').onclick();
  await settle();
  assert.equal(get('captcha').hidden,false);
@@ -156,7 +192,8 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(verifies,1);
  assert.equal(sends,2);
  assert.equal(get('captcha').hidden,true);
- assert.equal(get('login-status').textContent,'Код отправлен');
+ assert.match(get('prompt').textContent,/Код отправлен на номер •••• 014[24]/);
+ assert.equal(get('sms-field').hidden,false);
  assert.equal(get('login-error').textContent,'');
  assert.equal(get('fields').disabled,false);
  assert.equal(get('send-code').disabled,true);
@@ -187,11 +224,12 @@ const settle=async()=>{await tick();await tick()};
  const get=mount(api);
  await tick();
  const signIn=async code=>{
-  get('phone').value='2025550142';get('code').value=code;
+  await get.requestCode('2025550142');get('code').value=code;
   await get('form').onsubmit(submitEvent);
   assert.equal(get('code').value,'');
  };
- assert.equal(get('country').value,'86');
+ assert.equal(get('number-field').hidden,false);
+ assert.equal(get('sms-field').hidden,true);
  assert.equal(get('captcha').hidden,true);
  assert.equal(get('captcha-frame').hasAttribute('src'),false);
  await signIn('111111');
@@ -205,13 +243,14 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(get('orders').hidden,true);
  assert.equal(get('login-error').textContent,'');
  assert.equal(get('fields').disabled,true);
- assert.match(get('captcha-error').textContent,/Не удалось запустить проверку/);
+ assert.match(get('captcha-status').textContent,/Не удалось открыть задание/);
+ assert.match(get('captcha-error').textContent,/повторите попытку/);
  assert.doesNotMatch(get('login-error').textContent,/дополнительную проверку|недоступ/);
  await get('captcha-close').onclick();
  assert.equal(get('captcha').hidden,true);
  assert.equal(get('fields').disabled,false);
  await signIn('378195');
- assert.deepEqual(logins.at(-1),{phone:'2025550142',code:'378195',countryCode:'86'});
+ assert.deepEqual(logins.at(-1),{phone:'2025550142',code:'378195',countryCode:'1'});
  assert.equal(get('phone').value,'');
  get.assertPrivate(['2025550142','378195']);
  assert.equal(get('login').hidden,true);
@@ -219,7 +258,9 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(get('logout').hidden,false);
  assert.deepEqual(orders,[{lastId:'',communityLastId:''}]);
 
- const list=get('order-list'),card=list.firstElementChild;
+ const list=get('order-list'),tile=list.firstElementChild;
+ assert.match(tile.textContent,/DW-0001/);
+ const card=get.openCard();
  assert.match(card.textContent,/DW-0001/);
  assert.match(card.textContent,/В пути/);
  assert.match(card.textContent,/15,99 ¥/);
@@ -229,22 +270,24 @@ const settle=async()=>{await tick();await tick()};
  assert.match(card.textContent,/<img src=x onerror=alert\(1\)>/);
  assert.equal(card.querySelectorAll('img').length,1);
  assert.equal(card.querySelector('img').getAttribute('src'),'https://images.example/item.png');
- assert.equal(card.querySelector('time').dateTime,'2026-02-01T00:00:00.000Z');
+ assert.equal(tile.querySelector('time').getAttribute('datetime'),'2026-02-01T00:00:00.000Z');
  const buttons=[...card.querySelectorAll('button')];
- await buttons.find(button=>button.textContent==='Детали').onclick();
- await buttons.find(button=>button.textContent==='Трек').onclick();
+ buttons.find(button=>button.textContent==='Детали').onclick();await settle();
+ buttons.find(button=>button.textContent==='Трек').onclick();await settle();
  assert.match(card.textContent,/Синий/);
  assert.match(card.textContent,/Отправлен/);
  assert.match(card.textContent,/DW-TRACK/);
  assert.match(card.textContent,/Сортировочный центр/);
- const raw=card.querySelector('details');
+ const raw=card.querySelector('.dewu-order-block details');
  assert.equal(raw.querySelector('pre').textContent,'');
  raw.open=true;raw.ontoggle();
  assert.deepEqual(JSON.parse(raw.querySelector('pre').textContent),{data:detail,status:200});
 
- await get('more').onclick();
+ card.close();
+ // The next page is loaded when the final row comes into view.
+ await new Promise(resolve=>setTimeout(resolve,300));
  assert.deepEqual(orders.at(-1),{lastId:'next',communityLastId:'community-next'});
- assert.equal(get('more').hidden,true);
+ assert.equal(orders.length,2);
  assert.equal(list.childElementCount,2);
  assert.match(list.lastElementChild.textContent,/0,00 ¥/);
  const pending=get('refresh').onclick();
@@ -311,14 +354,14 @@ const settle=async()=>{await tick();await tick()};
  };
  const get=mount(api);
  await tick();
- get('country').value='1';get('phone').value='2025550143';get('code').value='083729';
+ await get.requestCode('2025550143');get('code').value='083729';
  const pending=get('form').onsubmit(submitEvent);
  await settle();
  assert.equal(get('phone').value,'');
  assert.equal(get('code').value,'');
  assert.equal(get('captcha').hidden,false);
  assert.equal(get('captcha-frame').getAttribute('src'),CAPTCHA_URL);
- assert.equal(get('captcha-status').textContent,'Загружаем проверку…');
+ assert.equal(get('captcha-status').textContent,'Загружаем задание…');
  assert.equal(get('orders').hidden,true);
  assert.equal(get('login').hidden,false);
  assert.equal(get('fields').disabled,true);
@@ -434,7 +477,7 @@ const settle=async()=>{await tick();await tick()};
  };
  const get=mount(api);
  await tick();
- get('phone').value='2025550144';get('code').value='314672';
+ await get.requestCode('2025550144');get('code').value='314672';
  const pending=get('form').onsubmit(submitEvent);
  await settle();
  assert.equal(get('captcha').hidden,false);
@@ -460,7 +503,7 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(get('orders').hidden,true);
  get.assertPrivate(['2025550144','314672']);
  // Re-showing the panel reuses the already-loaded iframe without another load event.
- get('phone').value='2025550144';get('code').value='491563';
+ await get.requestCode('2025550144');get('code').value='491563';
  await get('form').onsubmit(submitEvent);
  await settle();
  assert.equal(loginAttempts,2);
@@ -474,7 +517,7 @@ const settle=async()=>{await tick();await tick()};
   captchaStart:async()=>{throw Object.assign(Error('start failed'),{code:1003,msg:'start failed',raw:{code:1003,msg:'start failed',data:''}})}
  });
  await tick();
- failing('phone').value='2025550145';failing('code').value='294108';
+ await failing.requestCode('2025550145');failing('code').value='294108';
  const failingPending=failing('form').onsubmit(submitEvent);
  await settle();
  assert.equal(failing('captcha').hidden,false);
@@ -484,7 +527,7 @@ const settle=async()=>{await tick();await tick()};
  await failingPending;
  await settle();
  assert.equal(failing('captcha').hidden,false);
- assert.equal(failing('captcha-status').textContent,'');
+ assert.equal(failing('captcha-status').textContent,'Не удалось открыть задание.');
  assert.equal(failing('captcha-error').textContent,'start failed');
  assert.equal(failing('login-error').textContent,'');
  failing.assertPrivate(['2025550145','294108']);
@@ -525,15 +568,17 @@ const settle=async()=>{await tick();await tick()};
   logout:async()=>{}
  });
  await tick();
- const card=get('order-list').firstElementChild;
+ const tile=get('order-list').firstElementChild;
+ assert.match(tile.textContent,/В пути/);
+ const card=get.openCard();
  assert.ok(card);
  assert.match(card.textContent,/待收货/);
  assert.match(card.textContent,/259,80 ¥/);
  assert.match(card.textContent,/实付款/);
  assert.match(card.textContent,/元/);
  assert.match(card.textContent,/含运费/);
- const time=card.querySelector('time');
- assert.equal(time.dateTime,new Date(Date.UTC(2026,2,15,10,30)).toISOString());
+ const time=tile.querySelector('time');
+ assert.equal(time.getAttribute('datetime'),new Date(Date.UTC(2026,2,15,10,30)).toISOString());
  assert.match(card.textContent,/Кроссовки Dewu/);
  assert.match(card.textContent,/Размер: 42; Цвет: белый/);
  assert.match(card.textContent,/3 шт\./);
@@ -549,13 +594,13 @@ const settle=async()=>{await tick();await tick()};
  assert.match(card.textContent,/Сроки выполнения/);
  assert.match(card.textContent,/Отправка до 17 марта/);
  assert.match(card.textContent,/2026-03-17/);
- const raw=card.querySelector('details');
+ const raw=card.querySelector('.dw-dialog-body > details:not(.dw-extra)');
  raw.open=true;raw.ontoggle();
  const rawOrder=JSON.parse(raw.querySelector('pre').textContent);
  assert.deepEqual(rawOrder.additionAndMainOrderInfoList,[{subOrderNo:'SUB-RELATED'}]);
  assert.equal(rawOrder.remarks,'Комментарий');
  const buttons=[...card.querySelectorAll('button')];
- await buttons.find(button=>button.textContent==='Детали').onclick();
+ buttons.find(button=>button.textContent==='Детали').onclick();await settle();
  assert.deepEqual(detailRequests,['DW-REAL-1']);
 
  const missingList=mount({
@@ -565,8 +610,8 @@ const settle=async()=>{await tick();await tick()};
  });
  await tick();
  assert.equal(missingList('orders').hidden,false);
- assert.match(missingList('order-status').textContent,/Заказов пока нет/);
- assert.equal(missingList('order-error').textContent,'');
+ assert.match(missingList('order-error').textContent,/Не удалось загрузить заказы/);
+ assert.equal(missingList('reload-page').hidden,false);
 }
 
 // MAIN-world bridge: pixJS methods forward to parent, host callbacks queue until defined.
@@ -656,7 +701,7 @@ const settle=async()=>{await tick();await tick()};
  assert.ok(page.getElementById('dewu-captcha-error'));
  const build=fs.readFileSync(new URL('../extension/build.py',import.meta.url),'utf8');
  const files=build.match(/FILES = """([\s\S]*?)"""\.split\(\)/)[1].trim().split(/\s+/);
- for(const file of ['dewu.html','dewu.css','dewu.js','dewu-core.js','dewu-captcha-main.js']){
+ for(const file of ['dewu.html','dewu.css','dewu.jpg','dewu.js','dewu-core.js','dewu-captcha-main.js','dewu-window.js','dewu-selection.js','dewu-transfer.js']){
   assert.ok(files.includes(file),file);
  }
 }

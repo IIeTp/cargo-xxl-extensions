@@ -292,7 +292,7 @@ async function checkShopPanels(browser,folder){
  return packets
 }
 async function checkShopTiles(browser,folder){
- const p=await browser.newPage({viewport:{width:352,height:480},locale:'ru-RU'});
+ const p=await browser.newPage({viewport:{width:396,height:480},locale:'ru-RU'});
  const errors=[];
  p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(()=>{
@@ -302,7 +302,7 @@ async function checkShopTiles(browser,folder){
   const stub={
    storage:{local:{get:async()=>({})}},
    permissions:{contains:async()=>false},
-   runtime:{sendMessage:async()=>null},
+   runtime:{getURL:n=>'moz-extension://example/'+n,sendMessage:async()=>null},
    tabs:{
     query:async()=>[{id:20,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm'}],
     create:async({url})=>{window.outcome.push(url);return {id:21,url}}
@@ -314,12 +314,12 @@ async function checkShopTiles(browser,folder){
  await p.locator('[data-market="taobao"][data-open="true"]').waitFor({timeout:4000});
  const sizes=await p.evaluate(async()=>{
   await document.fonts.ready;
-  const tiles=[...document.querySelectorAll('[data-market]')];
+  const tiles=[...document.querySelectorAll('.shops > button')];
   await Promise.all(tiles.map(t=>t.querySelector('img').decode()));
   return tiles.map(t=>[t.offsetTop,t.offsetHeight,t.scrollWidth<=t.clientWidth])
  });
- assert.equal(sizes.length,3);
- assert.ok(sizes.every(([top,height,fits])=>top===sizes[0][0]&&height===100&&fits));
+ assert.equal(sizes.length,4);
+ assert.ok(sizes.every(([top,height,fits])=>top===sizes[0][0]&&height===94&&fits));
  await p.locator('#orders img').click();
  await p.waitForFunction(()=>window.outcome.includes('close')||!document.querySelector('#error').hidden);
  assert.deepEqual(await p.evaluate(()=>window.outcome),['https://mobile.yangkeduo.com/orders.html','close'],
