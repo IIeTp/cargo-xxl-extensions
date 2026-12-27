@@ -35,6 +35,7 @@ const CargoServer=(()=>{
   }
   const health=await response.json().catch(()=>null);
   if(health?.service!=='cargo-xxl'||health.protocol!==1)throw Error('Этот сервер не поддерживает импорт Cargo XXL.')
+  return health
  }
  // Local delivery is declared in the manifest. Register the receiver only for a chosen HTTPS host.
  const receiver='cargo-xxl-receive';

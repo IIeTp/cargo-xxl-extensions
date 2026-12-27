@@ -40,6 +40,15 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "v$(jq -r .version firefox/manifest.json)"
           fi
+      - name: Check Dewu in the two release ZIPs
+        run: node tests/test-dewu-archives.cjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: dewu-previews
+          path: build/dewu-previews/*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: extensions

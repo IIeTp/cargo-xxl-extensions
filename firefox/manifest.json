@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Cargo XXL",
-  "description": "Выбирайте покупки Pinduoduo, 1688 и Taobao, проверяйте цены и посылки, передавайте данные в Cargo XXL или скачивайте JSON.",
-  "version": "0.8.4",
+  "description": "Выбирайте покупки Pinduoduo, 1688, Taobao и Dewu, проверяйте цены и посылки, передавайте данные в Cargo XXL или скачивайте JSON.",
+  "version": "0.8.5",
   "browser_specific_settings": {
     "gecko": {
       "id": "pdd-orders@cargo8777.local",

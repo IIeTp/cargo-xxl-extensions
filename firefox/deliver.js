@@ -11,6 +11,7 @@
  }
  ext.runtime.onMessage?.addListener((m,sender,reply)=>{
   if(m.type!=='cargo-plan'||m.origin!==location.origin)return;
+  if(m.spaceOnly===true){reply({space:space()});return}
   plan().then(reply,()=>reply(null));
   return true
  });
@@ -34,11 +35,12 @@
   if(inbox){
    const rows=await ext.runtime.sendMessage({type:'receive',packet:match[1],space:space()});
    if(rows?.mismatch){inbox.dataset.reply='mismatch';inbox.dispatchEvent(new Event('cargo-xxl-opened'));return}
-   if(!rows?.length)return;
+   const file=rows?.format==='cargo-xxl/dewu-review'&&Array.isArray(rows.orders);
+   if(!file&&(!Array.isArray(rows)||!rows.length))return;
    inbox.addEventListener('cargo-xxl-saved',()=>{
     ext.runtime.sendMessage({type:'saved',packet:match[1],space:space()}).catch(()=>{})
    },{once:true});
-   inbox.value=JSON.stringify({format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
+   inbox.value=JSON.stringify(file?rows:{format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
    inbox.dispatchEvent(new Event('input'));
    return
   }

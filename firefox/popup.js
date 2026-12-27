@@ -49,7 +49,46 @@ async function openList(market){
  }
 }
 for(const button of shops)command(button.id,()=>openList(button.dataset.market));
-command('ordersDewu',()=>ext.tabs.create({url:ext.runtime.getURL('dewu.html'),active:true}));
+// Dewu lives in an extension page. Reuse its selection without asking for tabs permission.
+const dewuPage=ext.runtime.getURL('dewu.html'); // Internal page, never a marketplace host.
+async function findDewu(){
+ const win=await ext.windows.getCurrent();
+ const views=ext.extension.getViews({type:'tab',windowId:win.id});
+ let existing;
+ for(const page of views){
+  if(page.location.href.split('#')[0]!==dewuPage)continue;
+  const tab=await (page.browser||page.chrome).tabs.getCurrent();
+  if(!Number.isInteger(tab?.id)||tab.windowId!==win.id)continue;
+  if(tab.active)return {tab,page};
+  existing={tab,page}
+ }
+ return existing
+}
+const dewuTab=findDewu().catch(()=>null);
+command('ordersDewu',async()=>{
+ const found=await dewuTab;
+ if(found&&!found.page.closed&&found.page.location.href.split('#')[0]===dewuPage){
+  if(found.tab.active||await ext.tabs.update(found.tab.id,{active:true}).catch(()=>null))return
+ }
+ await ext.tabs.create({url:dewuPage,active:true})
+});
+dewuTab.then(found=>{
+ if(!found)return;
+ const tile=$('ordersDewu');
+ tile.dataset.open='true';
+ tile.title='Перейти к открытым заказам Dewu';
+ tile.setAttribute('aria-label',tile.title);
+ if(!found.tab.active)return;
+ const page=found.page.document;
+ if(page.getElementById('dewu-orders')?.hidden!==false||page.querySelector('dialog[open]'))return;
+ const prepare=page.getElementById('dewu-import');
+ if(!prepare||prepare.disabled)return;
+ $('dewuAction').hidden=false;
+ command('dewuAction',()=>{
+  if(prepare.disabled||!prepare.isConnected)throw Error('Обновите список заказов Dewu и попробуйте ещё раз.');
+  prepare.click()
+ })
+}).catch(()=>{});
 command('app',async()=>ext.tabs.create({url:await CargoServer.current()+'/#orders'}));
 for(const id of ['settings','configure'])command(id,()=>ext.runtime.openOptionsPage());
 async function refresh(){

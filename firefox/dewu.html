@@ -4,62 +4,122 @@
  <meta charset="utf-8">
  <meta name="viewport" content="width=device-width, initial-scale=1">
  <title>Cargo XXL · Dewu</title>
+ <link rel="preload" href="AdwaitaSans-UI.woff2" as="font" type="font/woff2" crossorigin>
  <link rel="stylesheet" href="theme.css">
  <link rel="stylesheet" href="menu.css">
  <link rel="stylesheet" href="dewu.css">
  <script src="dewu-core.js" defer></script>
+ <script src="dewu-window.js" defer></script>
+ <script src="dewu-selection.js" defer></script>
+ <script src="dewu-transfer.js" defer></script>
  <script src="dewu.js" defer></script>
 </head>
 <body class="dewu">
- <header>
-  <img src="parcel.svg" width="34" height="34" alt="">
-  <h1>Cargo XXL · Dewu</h1>
-  <button id="dewu-logout" class="secondary" type="button" hidden>Выйти</button>
+ <header class="dw-top">
+  <div class="dw-wrap">
+   <img src="parcel.svg" width="34" height="34" alt="">
+   <h1>Cargo XXL <span>Dewu</span></h1>
+   <button id="dewu-logout" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5m5-5H9"/></svg>Выйти</button>
+  </div>
  </header>
  <main>
   <section id="dewu-login" class="dewu-card" aria-labelledby="dewu-login-title">
+   <img class="dw-logo" src="dewu.jpg" width="56" height="56" alt="">
    <h2 id="dewu-login-title">Вход в Dewu</h2>
-   <p class="dewu-muted">Войдите по SMS, чтобы посмотреть свои заказы.</p>
+   <p id="dewu-prompt" class="dewu-muted">Введите номер с кодом страны. На него придёт SMS для входа.</p>
    <form id="dewu-form" method="post" autocomplete="off" novalidate>
     <fieldset id="dewu-fields" disabled>
-     <div class="dewu-phone-row">
-      <label>Код страны
-       <input id="dewu-country" type="text" inputmode="numeric" autocomplete="tel-country-code" value="86" required>
-      </label>
-      <label>Телефон
-       <input id="dewu-phone" type="tel" autocomplete="tel-national" required>
-      </label>
-     </div>
-     <div class="dewu-code-row">
-      <label>Код из SMS
-       <input id="dewu-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Код" required>
-      </label>
-      <button id="dewu-send-code" class="secondary" type="button">Получить код</button>
-     </div>
-     <button class="primary" type="submit">Войти</button>
+     <label id="dewu-number-field">Номер телефона
+      <input id="dewu-phone" type="tel" autocomplete="tel" dir="ltr" placeholder="+375 29 123 45 67" aria-describedby="dewu-login-error" required>
+     </label>
+     <label id="dewu-sms-field" hidden>Код из SMS
+      <input id="dewu-code" type="text" inputmode="numeric" autocomplete="one-time-code" dir="ltr" aria-describedby="dewu-login-error">
+     </label>
+     <button id="dewu-enter" class="primary" type="submit" hidden>Войти</button>
+     <button id="dewu-send-code" class="primary" type="button">Получить код</button>
+     <button id="dewu-change-number" class="text" type="button" hidden>Изменить номер</button>
     </fieldset>
    </form>
    <p id="dewu-login-status" class="dewu-muted" role="status">Проверяем вход…</p>
    <p id="dewu-login-error" class="dewu-error" role="alert"></p>
   </section>
   <section id="dewu-captcha" class="dewu-card dewu-captcha" aria-labelledby="dewu-captcha-title" hidden>
-   <div class="line">
-    <h2 id="dewu-captcha-title">Проверка Dewu</h2>
-    <button id="dewu-captcha-close" class="secondary" type="button">Закрыть</button>
+   <div class="dw-check-heading">
+    <img class="dw-logo" src="dewu.jpg" width="50" height="50" alt="">
+    <div>
+     <h2 id="dewu-captcha-title" tabindex="-1">Проверка Dewu</h2>
+     <p id="dewu-captcha-status" class="dewu-muted" role="status" aria-atomic="true"></p>
+    </div>
    </div>
-   <p id="dewu-captcha-status" class="dewu-muted" role="status"></p>
-   <p id="dewu-captcha-error" class="dewu-error" role="alert"></p>
-   <iframe id="dewu-captcha-frame" title="Проверка Dewu" referrerpolicy="no-referrer"></iframe>
+   <div class="dw-check-stage">
+    <iframe id="dewu-captcha-frame" title="Задание Dewu" aria-describedby="dewu-captcha-status dewu-captcha-error" referrerpolicy="no-referrer"></iframe>
+    <div class="dw-check-wait" aria-hidden="true">
+     <svg viewBox="0 0 48 48"><path d="M24 4 40 10v12c0 11-7 18-16 22C15 40 8 33 8 22V10Z"/><rect x="17" y="21" width="14" height="11" rx="3"/><path d="M20 21v-3a4 4 0 0 1 8 0v3m-4 5v1"/></svg>
+    </div>
+   </div>
+   <div class="dw-check-notice">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg>
+    <p id="dewu-captcha-error" role="alert"></p>
+   </div>
+   <button id="dewu-captcha-close" class="secondary" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+    Вернуться ко входу
+   </button>
   </section>
-  <section id="dewu-orders" aria-labelledby="dewu-orders-title" hidden>
-   <div class="line">
+  <section id="dewu-orders" class="dw-wrap" aria-labelledby="dewu-orders-title" hidden>
+   <div class="dw-heading">
     <h2 id="dewu-orders-title" tabindex="-1">Мои заказы</h2>
-    <button id="dewu-refresh" class="secondary" type="button">Обновить</button>
+    <div class="dw-search">
+     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg>
+     <input id="dewu-search" type="search" autocomplete="off" placeholder="Товар, заказ или трек" aria-label="Поиск по товару, заказу или треку">
+    </div>
+    <button id="dewu-refresh" class="secondary" type="button" aria-label="Обновить заказы"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/></svg><span>Обновить</span></button>
+    <button id="dewu-import" class="primary" type="button" title="Подготовить заказы к импорту в Cargo XXL" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Импорт<span> в Cargo XXL</span></button>
    </div>
+   <div class="dw-tools">
+    <div class="dw-tabs" id="dewu-filters" role="group" aria-label="Отбор заказов">
+     <button type="button" data-filter="all" aria-pressed="true">Все <span>0</span></button>
+     <button type="button" data-filter="paid" aria-pressed="false">Оплачены <span>0</span></button>
+     <button type="button" data-filter="closed" aria-pressed="false">Закрыты <span>0</span></button>
+     <button type="button" data-filter="other" aria-pressed="false" hidden>Остальные <span>0</span></button>
+    </div>
+    <label class="dw-all"><input id="dewu-select-all" type="checkbox" disabled>Выбрать оплаченные</label>
+    <div class="dw-switch" role="group" aria-label="Вид заказов">
+     <button type="button" data-view="grid" aria-pressed="true" aria-label="Сетка" title="Сетка"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
+     <button type="button" data-view="rows" aria-pressed="false" aria-label="Список" title="Список"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11"/></svg></button>
+    </div>
+   </div>
+   <p id="dewu-hint" class="dw-hint" role="status" hidden></p>
+   <div id="dewu-order-list" data-layout="grid" role="feed" aria-label="Заказы Dewu"></div>
+   <p id="dewu-pending" class="dewu-muted" role="status" hidden>Загружаем заказы…</p>
    <p id="dewu-order-error" class="dewu-error" role="alert"></p>
-   <div id="dewu-order-list"></div>
    <p id="dewu-order-status" class="dewu-muted" role="status"></p>
-   <button id="dewu-more" class="secondary" type="button" hidden>Показать ещё</button>
+   <button id="dewu-reload-page" class="secondary" type="button" hidden>Повторить загрузку</button>
+   <aside class="dw-selection" id="dewu-selection" aria-label="Выбранные заказы" hidden>
+    <button id="dewu-clear" type="button" aria-label="Снять выделение" title="Снять выделение"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    <div class="dw-count"><b id="dewu-total"></b><span id="dewu-progress" role="status"></span></div>
+    <button id="dewu-retry" type="button" hidden>Повторить</button>
+    <button id="dewu-toggle" type="button">Только выбранные</button>
+    <button id="dewu-preview" type="button">К импорту</button>
+   </aside>
+   <dialog id="dewu-review" class="dw-dialog dw-review" aria-labelledby="dewu-review-title">
+    <div class="dw-dialog-top">
+     <h3 id="dewu-review-title">Импорт из Dewu</h3>
+     <button id="dewu-review-close" class="dw-close" aria-label="Закрыть" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <div class="dw-dialog-body">
+     <div class="dw-review-info"><b id="dewu-review-total"></b><span id="dewu-review-status" role="status"></span></div>
+     <div id="dewu-review-rows" role="list" aria-label="Заказы для импорта"></div>
+    </div>
+    <div class="dw-dialog-bottom">
+     <p class="dw-review-note" id="dewu-review-note" role="status" aria-atomic="true"></p>
+     <button id="dewu-review-back" type="button" class="secondary">К выбору</button>
+     <button id="dewu-download" class="secondary" type="button" aria-label="Скачать JSON" title="Скачать JSON" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>JSON
+     </button>
+     <button id="dewu-transfer" class="primary" type="button" aria-describedby="dewu-review-note" disabled>Передать в Cargo XXL</button>
+    </div>
+   </dialog>
   </section>
  </main>
 </body>

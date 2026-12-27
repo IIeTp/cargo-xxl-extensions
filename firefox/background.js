@@ -11,7 +11,7 @@ async function jobFor(tab){
  return null
 }
 // Ask an already authenticated Cargo tab for order numbers, dates and refresh flags only.
-async function planFor(origin){
+async function planFor(origin,spaceOnly=false){
  if(!ext.tabs.query)return {origin,unavailable:'reload'};
  const matches=CargoServer.access(origin).origins;
  const tabs=await ext.tabs.query({url:matches});
@@ -20,8 +20,8 @@ async function planFor(origin){
   if(!t.url||new URL(t.url).origin!==origin||new URL(t.url).pathname!=='/')continue;
   if(unavailable==='tab')unavailable='reload';
   try{
-   const plan=await ext.tabs.sendMessage(t.id,{type:'cargo-plan',origin});
-   if(plan?.known&&/^[a-f0-9]{24}$/.test(plan.space))return {...plan,origin}
+   const plan=await ext.tabs.sendMessage(t.id,{type:'cargo-plan',origin,...(spaceOnly?{spaceOnly:true}:{})});
+   if((plan?.known||spaceOnly)&&/^[a-f0-9]{24}$/.test(plan?.space))return {...plan,origin}
    if(plan===null)unavailable='account'
   }catch{}
  }
@@ -42,6 +42,30 @@ async function lookupParcel(message,sender){
     typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};
  return {orderId,tracking:data.tracking,carrier:data.carrier,signed:data.signed===true}
 }
+async function checkImport(origin,market){
+ const info=await CargoServer.check(origin);
+ if(market==='dewu'&&(!Array.isArray(info.imports)||!info.imports.includes('dewu')))
+  throw Error('Для импорта Dewu нужен Cargo XXL 1.0.27 или новее. Можно скачать JSON.')
+}
+// Every source uses one recipient tab, the configured origin and a short-lived packet.
+async function deliverJob(tab,job,destination){
+ const origin=await CargoServer.current();
+ if(job.origin&&job.origin!==origin)return {error:'Сервер изменился. Начни выбор заказов заново.'};
+ if(origin!==destination)return {changed:true};
+ try{
+  await checkImport(origin,job.market);
+  await CargoServer.prepare(origin)
+ }catch(error){return {error:error.message}}
+ if(origin!==await CargoServer.current())return {changed:true};
+ if(job.market==='dewu'){
+  try{await memory.set({[jobKey(tab)]:job})}
+  catch{return {error:'Выбрано слишком много заказов. Уменьши выбор или скачай JSON.'}}
+ }
+ const packet=crypto.randomUUID();
+ const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
+ await memory.set({[packetKey(packet)]:{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin}});
+ return {ok:true}
+}
 async function handle(message,sender){
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
@@ -51,6 +75,31 @@ async function handle(message,sender){
   const target=await ext.tabs.create({url:CargoShops[market],active:true});
   await rememberOpen(target.id);
   return true
+ }
+ if(message.type==='dewu-target'||message.type==='dewu-transfer'){
+  if(sender.frameId>0||sender.url?.split('#')[0]!==ext.runtime.getURL('dewu.html'))return;
+  // Firefox may omit sender.tab for a document belonging to the extension itself.
+  const tab=sender.tab?.id??message.tabId;
+  if(!Number.isInteger(tab))return;
+  if(!sender.tab){
+   const source=await ext.tabs.get(tab);
+   if(source.url?.split('#')[0]!==ext.runtime.getURL('dewu.html'))return
+  }
+  const origin=await CargoServer.current();
+  if(message.type==='dewu-target'){
+   // Report compatibility before selection data leaves the view. Recheck on submit.
+   try{
+    const [{space}]=await Promise.all([planFor(origin,true),checkImport(origin,'dewu')]);
+    return {origin,space}
+   }catch(error){return {origin,error:error.message}}
+  }
+  const {file,space}=message;
+  if(origin!==message.origin)return {changed:true};
+  if(file?.format!=='cargo-xxl/dewu-review'||file.market!=='dewu'||file.version!==1||file.demo||
+     file.timeZone!=='Asia/Shanghai'||!Array.isArray(file.orders)||!file.orders.length||file.orders.length>100000)return;
+  if(space&&(!/^[a-f0-9]{24}$/.test(space)||(await planFor(origin,true)).space!==space))
+   return {error:'Рабочее пространство изменилось. Снова открой предпросмотр.'};
+  return deliverJob(tab,{id:crypto.randomUUID(),time:Date.now(),market:'dewu',origin,space,file},origin)
  }
  if(!sender.tab||sender.frameId!==0)return;
  const page=new URL(sender.url),tab=sender.tab.id;
@@ -84,7 +133,7 @@ async function handle(message,sender){
    ext.tabs.sendMessage(packet.source,{type:'committed'}).catch(()=>{});
    return true
   }
-  return job.rows
+  return job.file||job.rows
  }
  const market=cargoShop(page);
  if(!market)return;
@@ -117,20 +166,7 @@ async function handle(message,sender){
  const key=jobKey(tab),job=await jobFor(tab);
  if(job&&(job.market||'pdd')!==market)return;
  if(message.type==='get')return job;
- if(message.type==='deliver'&&job?.rows.length){
-  const origin=await CargoServer.current();
-  if(job.origin&&job.origin!==origin)return {error:'Сервер изменился. Начни выбор заказов заново.'};
-  if(origin!==message.origin)return {changed:true};
-  try{
-   await CargoServer.check(origin);
-   await CargoServer.prepare(origin)
-  }catch(error){return {error:error.message}}
-  if(origin!==await CargoServer.current())return {changed:true};
-  const packet=crypto.randomUUID();
-  const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
-  await memory.set({[packetKey(packet)]:{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin}});
-  return {ok:true}
- }
+ if(message.type==='deliver'&&job?.rows.length)return deliverJob(tab,job,message.origin);
  if(message.type==='edit'){
   if(!job||job.id!==message.id)return false;
   await memory.remove(key);return true
@@ -163,8 +199,10 @@ ext.runtime.onMessage.addListener((message,sender,reply)=>{
   lookupParcel(message,sender).then(reply,()=>reply({error:'bridge'}));
   return true
  }
- const result=tail.then(()=>handle(message,sender));
- tail=result.catch(()=>{});
+ // A read-only capability probe need not block other shops or packet delivery.
+ const probe=message.type==='dewu-target';
+ const result=probe?handle(message,sender):tail.then(()=>handle(message,sender));
+ if(!probe)tail=result.catch(()=>{});
  result.then(reply,()=>reply(null));
  return true
 });
