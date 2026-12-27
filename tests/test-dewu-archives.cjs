@@ -53,6 +53,31 @@ function illustration(index){
  return '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640" viewBox="0 -70 240 320"><rect y="-70" width="240" height="320" fill="#f3eee6"/><g color="'+color+'" fill="currentColor">'+shapes[index]+'</g></svg>'
 }
 
+// Switch and go to the last order in the same event. Waiting before scrolling
+// would hide a stale height left behind by the previous layout.
+async function switchAndScroll(page,view){
+ const result=await page.evaluate(async view=>{
+  const grid=document.querySelector('#dewu-order-list'),root=document.scrollingElement;
+  const frames=async()=>{for(let i=0;i<4;i++)await new Promise(requestAnimationFrame)};
+  document.querySelector('[data-view="'+view+'"]').click();
+  const height=root.scrollHeight;
+  scrollTo(0,height);
+  await frames();
+  const last=grid.lastElementChild;
+  const result={view:grid.dataset.layout,height,after:root.scrollHeight,scrollY,
+   index:last.getAttribute('aria-posinset'),visible:last.getBoundingClientRect().top<innerHeight&&last.getBoundingClientRect().bottom>0};
+  scrollTo(0,0);
+  await frames();
+  result.first=grid.firstElementChild.getAttribute('aria-posinset');
+  return result
+ },view);
+ console.log('Dewu fast scroll',result);
+ assert.equal(result.view,view);
+ assert.equal(result.index,'300');
+ assert.equal(result.visible,true);
+ assert.equal(result.first,'1')
+}
+
 async function check(browserType,name,folder){
  const browser=await browserType.launch(browserType===chromium?{channel:'chromium'}:{});
  try{
@@ -102,12 +127,7 @@ async function check(browserType,name,folder){
    await page.locator('.dw-dialog[open]:not(.zooming)').waitFor();
    await page.evaluate(()=>history.back());
    await page.locator('dialog[open]').waitFor({state:'detached'});
-   await click('[data-view="rows"]');
-   await page.locator('[data-layout="rows"] .dewu-order').first().waitFor();
-   await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));
-   await page.locator('[aria-posinset="300"]').waitFor({state:'attached'});
-   await page.evaluate(()=>scrollTo(0,0));
-   await click('[data-view="grid"]');
+   for(const view of ['rows','grid','rows','grid'])await switchAndScroll(page,view);
    await click('[data-filter="closed"]');
    assert.equal(await page.locator('.dw-pick').count(),0);
    await click('[data-filter="paid"]');

@@ -767,7 +767,7 @@
  search.oninput=()=>{$('hint').hidden=true;applyFilters()};
  for(const tab of filters)tab.onclick=()=>{$('hint').hidden=true;activeFilter=tab.dataset.filter;onlyPicked=false;applyFilters()};
  for(const control of orders.querySelectorAll('[data-view]'))control.onclick=()=>{
-  list.dataset.layout=control.dataset.view;gallery.invalidate();
+  gallery.setLayout(control.dataset.view);
   for(const b of orders.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===control))
  };
  pickAll.onchange=()=>pickMany(visible,pickAll.checked);
