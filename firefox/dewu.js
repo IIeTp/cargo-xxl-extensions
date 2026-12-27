@@ -17,7 +17,7 @@
  const CAPTCHA_ORIGIN='https://davstatic.dewu.com';
  const stopTimer=typeof clearTimeout==='function'?clearTimeout:()=>{};
  let ordersVersion=0,lastId='',communityLastId='';
- let resendAt=0,pendingCredentials=null,captchaSessionId=null,captchaTicket=0,captchaBusy=false;
+ let resendAt=0,pendingCredentials=null,captchaSessionId=null,captchaTicket=0,captchaBusy=false,captchaResume=null;
  let captchaFrameLoaded=false,captchaFrameRequested=false;
  const captchaFrameWaiters=new Set();
  function captchaMessage(error,fallback){
@@ -98,6 +98,7 @@
   phone.value=code.value=''
  }
  function closeCaptcha(){
+  captchaResume=null;
   hideCaptcha();clearCredentials();
   loginError.textContent='';loginStatus.textContent='';
   if(!login.hidden){fields.disabled=false;phone.focus()}
@@ -165,7 +166,14 @@
     }
     if(ticket!==captchaTicket||captchaPanel.hidden)return;
     postCaptcha('verifySuccess',rawString(result&&result.data));
+    const resume=captchaResume;
+    captchaResume=null;
     hideCaptcha();
+    if(resume&&resume.kind==='sendCode'&&resume.recipient){
+     fields.disabled=false;
+     await requestSmsCode(resume.recipient);
+     return
+    }
     await signIn();
     return
    }
@@ -214,23 +222,33 @@
   sendCode.textContent=remaining>0?'Отправить повторно ('+Math.ceil(remaining/1000)+' с)':'Отправить повторно';
   if(remaining>0)setTimeout(updateResendButton,remaining%1000||1000)
  }
- sendCode.onclick=async()=>{
-  if(fields.disabled||sendCode.disabled)return;
-  const recipient=readPhone();
-  if(!recipient)return;
+ async function requestSmsCode(recipient){
   fields.disabled=true;
   loginError.textContent='';loginStatus.textContent='Отправляем код…';
   try{
    await api.sendCaptcha(recipient)
-  }catch{
+  }catch(error){
    loginStatus.textContent='';
+   if(error&&error.captcha){
+    captchaResume={kind:'sendCode',recipient};
+    await startCaptcha(error.captcha);
+    return
+   }
    loginError.textContent='Не удалось отправить код. Попробуйте ещё раз.';
+   fields.disabled=false;
    return
-  }finally{fields.disabled=false}
+  }
+  fields.disabled=false;
   resendAt=Date.now()+60000;
   updateResendButton();
   loginStatus.textContent='Код отправлен';
   code.focus()
+ }
+ sendCode.onclick=async()=>{
+  if(fields.disabled||sendCode.disabled)return;
+  const recipient=readPhone();
+  if(!recipient)return;
+  await requestSmsCode(recipient)
  };
  async function signIn(){
   loginStatus.textContent='Входим в Dewu…';loginError.textContent='';
@@ -240,6 +258,7 @@
    loginStatus.textContent='';
    if(error&&error.captcha){
     phone.value='';
+    captchaResume={kind:'signIn'};
     await startCaptcha(error.captcha);
     return
    }

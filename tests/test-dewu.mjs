@@ -115,6 +115,54 @@ const settle=async()=>{await tick();await tick()};
  assert.match(send.textContent,/60 с/);
 }
 
+// Captcha can also be required when requesting the SMS code; verify retries the send.
+{
+ let now=1000,nextTick=null,sends=0,starts=0,verifies=0;
+ const get=mount({
+  session:async()=>null,
+  sendCaptcha:async()=>{
+   sends++;
+   if(sends===1)throw Object.assign(Error('需要验证'),{captcha:{sessionId:'sms-captcha',type:2},raw:{status:485}})
+  },
+  captchaStart:async(sessionId,lang)=>{
+   starts++;
+   assert.equal(sessionId,'sms-captcha');
+   return {data:{code:1,msg:'ok',lang,data:{bgImage:'data:image/png;base64,AA==',sw:'0'}}}
+  },
+  captchaVerify:async()=>{
+   verifies++;
+   return {data:{code:1,msg:'ok',data:{code:1,isAly:1}}}
+  },
+  captchaRefresh:async()=>({data:{code:1,msg:'ok',data:{}}}),
+  fetchOrders:async()=>({data:{orderList:[]}}),
+  logout:async()=>{}
+ },{Date:{now:()=>now},setTimeout(fn){nextTick=fn}});
+ await tick();
+ get('phone').value='2025550144';
+ const pending=get('send-code').onclick();
+ await settle();
+ assert.equal(get('captcha').hidden,false);
+ assert.equal(get('send-code').disabled,false);
+ assert.equal(get('fields').disabled,true);
+ assert.equal(sends,1);
+ assert.equal(starts,0);
+ get.fireFrameLoad();
+ await pending;
+ await settle();
+ assert.equal(starts,1);
+ assert.equal(hostMessages(get).length,1);
+ get.receive({source:'cargo-dewu-captcha',method:'vc',arg:'answer'});
+ await settle();
+ assert.equal(verifies,1);
+ assert.equal(sends,2);
+ assert.equal(get('captcha').hidden,true);
+ assert.equal(get('login-status').textContent,'Код отправлен');
+ assert.equal(get('login-error').textContent,'');
+ assert.equal(get('fields').disabled,false);
+ assert.equal(get('send-code').disabled,true);
+ assert.match(get('send-code').textContent,/60 с/);
+}
+
 // Login, errors, orders, details, tracking, pagination and logout.
 {
  const logins=[],orders=[];
