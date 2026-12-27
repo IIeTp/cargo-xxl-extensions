@@ -11,6 +11,13 @@ function createDewuWindow(grid,render,release,{dialog=null,onEnd=null}={}){
   if(!frame)frame=requestAnimationFrame(()=>{frame=0;layout()})
  }
  function invalidate(){dirty=true;schedule()}
+ function setLayout(next){
+  if(grid.dataset.layout===next)return;
+  grid.dataset.layout=next;
+  // A scroll to End can follow the switch before the next animation frame.
+  // Commit the new column count, measured row height and padding in this event.
+  layout()
+ }
  function unmount(item,card){
   observer.unobserve(card);
   mounted.delete(item);
@@ -124,5 +131,5 @@ function createDewuWindow(grid,render,release,{dialog=null,onEnd=null}={}){
   }
   if(onEnd&&offsets.at(-1)-lastY<viewport*1.8)onEnd()
  }
- return {set,clear,invalidate,mounted}
+ return {set,setLayout,clear,invalidate,mounted}
 }
