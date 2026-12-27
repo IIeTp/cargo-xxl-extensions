@@ -1047,6 +1047,7 @@
       'humeChannel': EMPTY,
       'duv': APP_VERSION,
       'duloginToken': tok,
+      'cookieToken': tok,
       'dudeviceTrait': DEVICE_TRAIT,
       'dudeviceBrand': DEVICE_BRAND,
       'timestamp': String(now),
@@ -1549,8 +1550,10 @@
       abTest: [],
       viewVersion: 'V2',
       extInfo: {},
-      filterOption: 0,
     };
+    if (input.filterOption !== undefined && input.filterOption !== null) {
+      params.filterOption = input.filterOption;
+    }
     const result = await postSigned('/api/v1/app/biz-aggregate/order/buyerOrderList/agg', params);
     return { data: result.data, response: result.response, raw: result.raw };
   }

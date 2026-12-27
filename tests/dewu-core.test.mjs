@@ -91,7 +91,7 @@ test('login encrypts phone, signs body, persists session and builds headers', as
   assert.equal(captured.url, 'https://app.dewu.com/api/v1/app/user_core/users/unionLogin');
   assert.equal(captured.options.method, 'POST');
   assert.deepEqual(Object.keys(captured.options.headers).sort(), [
-    'Content-Type', 'SK', 'User-Agent', 'X-Auth-Token', 'appId', 'dhwapp', 'dps',
+    'Content-Type', 'SK', 'User-Agent', 'X-Auth-Token', 'appId', 'cookieToken', 'dhwapp', 'dps',
     'duchannel', 'dudeviceBrand', 'dudeviceTrait', 'duloginToken', 'duplatform', 'duv',
     'edk', 'emu', 'humeChannel', 'isProxy', 'isRoot', 'shumeiid', 'timestamp',
   ].sort());
@@ -100,6 +100,7 @@ test('login encrypts phone, signs body, persists session and builds headers', as
   assert.equal(captured.options.headers.duplatform, 'android');
   assert.equal(captured.options.headers.duv, '6.7.0');
   assert.equal(captured.options.headers.duloginToken, '');
+  assert.equal(captured.options.headers.cookieToken, '');
 
   const body = JSON.parse(captured.options.body);
   assert.equal(body.password, 'secret');
@@ -168,6 +169,7 @@ test('orders, detail and trace sign requests and preserve response/raw', async (
   const orders = await api.fetchOrders({ lastId: 'prev', communityLastId: 'comm', pageSize: 20 });
   assert.equal(calls[0].url, 'https://app.dewu.com' + fixtures[0].url);
   assert.equal(calls[0].options.headers.duloginToken, 'token-xyz');
+  assert.equal(calls[0].options.headers.cookieToken, 'token-xyz');
   const ordersBody = JSON.parse(calls[0].options.body);
   assert.equal(ordersBody.type, '4');
   assert.equal(ordersBody.lastId, 'prev');
@@ -176,6 +178,7 @@ test('orders, detail and trace sign requests and preserve response/raw', async (
   assert.equal(ordersBody.viewVersion, 'V2');
   assert.deepEqual(ordersBody.abTest, []);
   assert.deepEqual(ordersBody.extInfo, {});
+  assert.equal(Object.prototype.hasOwnProperty.call(ordersBody, 'filterOption'), false);
   assert.equal(ordersBody.loginToken, 'token-xyz');
   assert.equal(ordersBody.newSign, expectedNewSign(ordersBody, 'token-xyz', '3f6d7a2c9b8e4f10a1b2c3d4e5f60718'));
   assert.deepEqual(plain(orders.data), fixtures[0].payload.data);
