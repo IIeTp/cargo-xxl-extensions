@@ -13,6 +13,7 @@ FILES = """
     manifest.json background.js server.js taobao-logistics.js deliver.js orders-page.js extract.js
     market.js market-page.js market-pages.js market-1688.js market-taobao.js panel.js panel-style.js popup.html popup.js settings.html settings.js menu.css
     theme.css parcel.svg toolbar.svg pinduoduo.webp taobao.png 1688.webp AdwaitaSans-UI.woff2 AdwaitaSans-LICENSE
+    dewu.html dewu.css dewu.js dewu-core.js dewu-captcha-main.js
     LICENSE-pdd-status.txt
 """.split()
 

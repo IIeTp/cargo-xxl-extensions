@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cargo XXL",
   "description": "Выбирайте покупки Pinduoduo, 1688 и Taobao, проверяйте цены и посылки, передавайте данные в Cargo XXL или скачивайте JSON.",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "browser_specific_settings": {
     "gecko": {
       "id": "pdd-orders@cargo8777.local",
@@ -10,7 +10,8 @@
       "data_collection_permissions": {
         "required": [
           "websiteContent",
-          "financialAndPaymentInfo"
+          "financialAndPaymentInfo",
+          "authenticationInfo"
         ]
       }
     }
@@ -23,7 +24,9 @@
     "https://mobile.yangkeduo.com/*",
     "http://127.0.0.1/*",
     "https://air.1688.com/*",
-    "https://buyertrade.taobao.com/*"
+    "https://buyertrade.taobao.com/*",
+    "https://app.dewu.com/*",
+    "https://davstatic.dewu.com/*"
   ],
   "optional_host_permissions": [
     "https://*/*"
@@ -131,6 +134,17 @@
         "market-page.js"
       ],
       "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://davstatic.dewu.com/captcha.html*"
+      ],
+      "js": [
+        "dewu-captcha-main.js"
+      ],
+      "world": "MAIN",
+      "all_frames": true,
       "run_at": "document_start"
     }
   ]

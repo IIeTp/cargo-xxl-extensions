@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Cargo XXL · Dewu</title>
+ <link rel="stylesheet" href="theme.css">
+ <link rel="stylesheet" href="menu.css">
+ <link rel="stylesheet" href="dewu.css">
+ <script src="dewu-core.js" defer></script>
+ <script src="dewu.js" defer></script>
+</head>
+<body class="dewu">
+ <header>
+  <img src="parcel.svg" width="34" height="34" alt="">
+  <h1>Cargo XXL · Dewu</h1>
+  <button id="dewu-logout" class="secondary" type="button" hidden>Выйти</button>
+ </header>
+ <main>
+  <section id="dewu-login" class="dewu-card" aria-labelledby="dewu-login-title">
+   <h2 id="dewu-login-title">Вход в Dewu</h2>
+   <p class="dewu-muted">Войдите по SMS, чтобы посмотреть свои заказы.</p>
+   <form id="dewu-form" method="post" autocomplete="off" novalidate>
+    <fieldset id="dewu-fields" disabled>
+     <div class="dewu-phone-row">
+      <label>Код страны
+       <input id="dewu-country" type="text" inputmode="numeric" autocomplete="tel-country-code" value="86" required>
+      </label>
+      <label>Телефон
+       <input id="dewu-phone" type="tel" autocomplete="tel-national" required>
+      </label>
+     </div>
+     <div class="dewu-code-row">
+      <label>Код из SMS
+       <input id="dewu-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Код" required>
+      </label>
+      <button id="dewu-send-code" class="secondary" type="button">Получить код</button>
+     </div>
+     <button class="primary" type="submit">Войти</button>
+    </fieldset>
+   </form>
+   <p id="dewu-login-status" class="dewu-muted" role="status">Проверяем вход…</p>
+   <p id="dewu-login-error" class="dewu-error" role="alert"></p>
+  </section>
+  <section id="dewu-captcha" class="dewu-card dewu-captcha" aria-labelledby="dewu-captcha-title" hidden>
+   <div class="line">
+    <h2 id="dewu-captcha-title">Проверка Dewu</h2>
+    <button id="dewu-captcha-close" class="secondary" type="button">Закрыть</button>
+   </div>
+   <p id="dewu-captcha-status" class="dewu-muted" role="status"></p>
+   <p id="dewu-captcha-error" class="dewu-error" role="alert"></p>
+   <iframe id="dewu-captcha-frame" title="Проверка Dewu" referrerpolicy="no-referrer"></iframe>
+  </section>
+  <section id="dewu-orders" aria-labelledby="dewu-orders-title" hidden>
+   <div class="line">
+    <h2 id="dewu-orders-title" tabindex="-1">Мои заказы</h2>
+    <button id="dewu-refresh" class="secondary" type="button">Обновить</button>
+   </div>
+   <p id="dewu-order-error" class="dewu-error" role="alert"></p>
+   <div id="dewu-order-list"></div>
+   <p id="dewu-order-status" class="dewu-muted" role="status"></p>
+   <button id="dewu-more" class="secondary" type="button" hidden>Показать ещё</button>
+  </section>
+ </main>
+</body>
+</html>

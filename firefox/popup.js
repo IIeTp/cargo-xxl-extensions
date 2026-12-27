@@ -49,6 +49,7 @@ async function openList(market){
  }
 }
 for(const button of shops)command(button.id,()=>openList(button.dataset.market));
+command('ordersDewu',()=>ext.tabs.create({url:ext.runtime.getURL('dewu.html'),active:true}));
 command('app',async()=>ext.tabs.create({url:await CargoServer.current()+'/#orders'}));
 for(const id of ['settings','configure'])command(id,()=>ext.runtime.openOptionsPage());
 async function refresh(){

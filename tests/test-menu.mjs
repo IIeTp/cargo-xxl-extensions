@@ -12,17 +12,18 @@ assert.equal(manifest.options_ui.page,'settings.html');
 assert.equal(manifest.permissions.includes('cookies'),false);
 assert.doesNotMatch(source('background.js'),/action.onClicked/);
 const local='http://127.0.0.1:8777',remote='https://cargo.example:8443';
-let server,queries=0,tabs=[],mode='ok',grants=true,receiver;
+let server,queries=0,tabs=[],mode='ok',grants=true,receiver,closes=0,created;
 const events=[],requests=[],origins=new Set(['http://127.0.0.1/*']);
 const browser={
- runtime:{sendMessage:async m=>{events.push(m.type+' '+m.market);return true},getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings')},
+ runtime:{sendMessage:async m=>{events.push(m.type+' '+m.market);return true},getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings'),
+  getURL:path=>'moz-extension://cargo-test/'+path},
  tabs:{
   query:async filter=>{
    assert.equal(filter.currentWindow,true);queries++;
    assert.deepEqual([...filter.url].sort(),['https://air.1688.com/*','https://buyertrade.taobao.com/*','https://mobile.yangkeduo.com/*']);
    return tabs
   },
-  create:async options=>events.push(options.url),
+  create:async options=>{created=options;events.push(options.url)},
   update:async(id,options)=>events.push('activate '+id+' '+options.active),
   sendMessage:async(id,message)=>{events.push(message.type+' '+id);return true}
  },
@@ -52,7 +53,7 @@ async function probe(url,opts){
 async function load(file){
  const {document}=parseHTML(source(file));
  const get=id=>document.getElementById(id);
- const ctx=vm.createContext({document,window:{close(){}},browser,URL,AbortSignal,fetch:probe});
+ const ctx=vm.createContext({document,window:{close(){closes++}},browser,URL,AbortSignal,fetch:probe});
  for(const script of document.querySelectorAll('script'))vm.runInContext(source(script.getAttribute('src')),ctx);
  await tick();
  return get
@@ -70,6 +71,12 @@ for(const [id,key,label] of [['orders','pdd','Pinduoduo'],['ordersTaobao','taoba
  assert.ok(source(tile.querySelector('img').getAttribute('src')).length);
  await tile.onclick();assert.equal(events.pop(),'open-orders '+key)
 }
+const beforeDewu={queries,closes};
+await p('ordersDewu').onclick();
+assert.deepEqual({...created},{url:'moz-extension://cargo-test/dewu.html',active:true});
+assert.equal(events.pop(),created.url);
+assert.equal(queries,beforeDewu.queries,'Dewu must not reuse marketplace tabs');
+assert.equal(closes,beforeDewu.closes+1,'the popup closes after opening Dewu');
 await p('app').onclick();assert.equal(events.pop(),local+'/#orders');
 await p('settings').onclick();assert.equal(events.pop(),'settings');
 await p('configure').onclick();assert.equal(events.pop(),'settings');
