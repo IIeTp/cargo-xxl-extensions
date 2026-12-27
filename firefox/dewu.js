@@ -7,7 +7,7 @@
   return element
  };
  const api=window.CargoDewu;
- const login=$('login'),fields=$('fields'),phone=$('phone'),password=$('password');
+ const login=$('login'),fields=$('fields'),phone=$('phone'),country=$('country'),code=$('code'),sendCode=$('send-code');
  const loginStatus=$('login-status'),loginError=$('login-error');
  const orders=$('orders'),list=$('order-list'),refresh=$('refresh'),more=$('more'),logout=$('logout');
  const orderStatus=$('order-status'),orderError=$('order-error');
@@ -17,7 +17,7 @@
  const CAPTCHA_ORIGIN='https://davstatic.dewu.com';
  const stopTimer=typeof clearTimeout==='function'?clearTimeout:()=>{};
  let ordersVersion=0,lastId='',communityLastId='';
- let pendingCredentials=null,captchaSessionId=null,captchaTicket=0,captchaBusy=false;
+ let resendAt=0,pendingCredentials=null,captchaSessionId=null,captchaTicket=0,captchaBusy=false;
  let captchaFrameLoaded=false,captchaFrameRequested=false;
  const captchaFrameWaiters=new Set();
  function captchaMessage(error,fallback){
@@ -89,14 +89,18 @@
  }
  function hideCaptcha(){
   ++captchaTicket;
-  pendingCredentials=null;captchaSessionId=null;captchaBusy=false;
+  captchaSessionId=null;captchaBusy=false;
   captchaPanel.hidden=true;
   captchaStatus.textContent='';captchaError.textContent=''
  }
+ function clearCredentials(){
+  pendingCredentials=null;
+  phone.value=code.value=''
+ }
  function closeCaptcha(){
-  hideCaptcha();
+  hideCaptcha();clearCredentials();
   loginError.textContent='';loginStatus.textContent='';
-  if(!login.hidden){fields.disabled=false;if(password.focus)password.focus()}
+  if(!login.hidden){fields.disabled=false;phone.focus()}
  }
  async function startCaptcha(captchaInfo){
   const sessionId=captchaInfo&&captchaInfo.sessionId!=null?String(captchaInfo.sessionId):'';
@@ -161,10 +165,8 @@
     }
     if(ticket!==captchaTicket||captchaPanel.hidden)return;
     postCaptcha('verifySuccess',rawString(result&&result.data));
-    const credentials=pendingCredentials;
     hideCaptcha();
-    if(!credentials){fields.disabled=false;return}
-    await signIn(credentials);
+    await signIn();
     return
    }
    captchaStatus.textContent='Обновляем проверку…';captchaError.textContent='';
@@ -195,33 +197,69 @@
  }
  if(typeof window.addEventListener==='function')window.addEventListener('message',onCaptchaMessage);
  $('captcha-close').onclick=closeCaptcha;
- async function signIn(credentials){
+ function invalid(field,message){
+  loginError.textContent=message;
+  field.focus();
+  return null
+ }
+ function readPhone(){
+  const countryCode=country.value.trim().replace(/^\+/,''),number=phone.value.replace(/[\s()-]/g,'');
+  if(!/^[1-9]\d{0,3}$/.test(countryCode))return invalid(country,'Введите код страны.');
+  if(!/^\d{5,15}$/.test(number))return invalid(phone,'Введите номер телефона без кода страны.');
+  return {phone:number,countryCode}
+ }
+ function updateResendButton(){
+  const remaining=resendAt-Date.now();
+  sendCode.disabled=remaining>0;
+  sendCode.textContent=remaining>0?'Отправить повторно ('+Math.ceil(remaining/1000)+' с)':'Отправить повторно';
+  if(remaining>0)setTimeout(updateResendButton,remaining%1000||1000)
+ }
+ sendCode.onclick=async()=>{
+  if(fields.disabled||sendCode.disabled)return;
+  const recipient=readPhone();
+  if(!recipient)return;
+  fields.disabled=true;
+  loginError.textContent='';loginStatus.textContent='Отправляем код…';
+  try{
+   await api.sendCaptcha(recipient)
+  }catch{
+   loginStatus.textContent='';
+   loginError.textContent='Не удалось отправить код. Попробуйте ещё раз.';
+   return
+  }finally{fields.disabled=false}
+  resendAt=Date.now()+60000;
+  updateResendButton();
+  loginStatus.textContent='Код отправлен';
+  code.focus()
+ };
+ async function signIn(){
   loginStatus.textContent='Входим в Dewu…';loginError.textContent='';
   try{
-   await api.login(credentials)
+   await api.loginWithCode(pendingCredentials)
   }catch(error){
    loginStatus.textContent='';
    if(error&&error.captcha){
-    pendingCredentials=credentials;
-    fields.disabled=true;
+    phone.value='';
     await startCaptcha(error.captcha);
     return
    }
-   pendingCredentials=null;
-   loginError.textContent='Не удалось войти. Проверьте телефон и пароль и попробуйте снова.';
-   fields.disabled=false;password.focus();return
+   loginError.textContent='Не удалось войти. Проверьте телефон и код из SMS и попробуйте снова.';
+   fields.disabled=false;(phone.value?code:phone).focus();return
   }
   loginStatus.textContent='';
-  hideCaptcha();
-  fields.disabled=true;
+  clearCredentials();
   await showOrders(true)
  }
  $('form').onsubmit=event=>{
   event.preventDefault();
   if(fields.disabled)return;
-  const credentials={phone:phone.value.trim(),password:password.value,countryCode:$('country').value};
-  password.value='';fields.disabled=true;
-  return signIn(credentials)
+  const recipient=readPhone();
+  if(!recipient)return;
+  const smsCode=code.value.trim();
+  if(!/^\d+$/.test(smsCode))return invalid(code,'Введите код из SMS.');
+  pendingCredentials={...recipient,code:smsCode};
+  code.value='';fields.disabled=true;
+  return signIn()
  };
 
  const dateFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'});
@@ -424,7 +462,7 @@
    list.replaceChildren();orderStatus.textContent='';refresh.disabled=more.disabled=false;
    orders.hidden=logout.hidden=more.hidden=true;
    login.hidden=fields.disabled=false;
-   phone.value=password.value='';$('country').value='86';
+   country.value='86';
    loginStatus.textContent='Вы вышли из Dewu.';phone.focus()
   }catch{orderError.textContent='Не удалось выйти из Dewu. Попробуйте ещё раз.'}
   finally{logout.disabled=false}

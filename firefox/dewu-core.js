@@ -44,6 +44,10 @@
     }
     return out;
   }
+  function isByteArray(value) {
+    return !!value && typeof value === 'object' && typeof value.length === 'number' &&
+      typeof value.subarray === 'function' && Object.prototype.toString.call(value) !== '[object DataView]';
+  }
   function bytesToHex(bytes, upper) {
     let s = '';
     for (let i = 0; i < bytes.length; i++) {
@@ -162,8 +166,8 @@
     return out;
   }
 
-  function pkcs7Decrypt(data, key) {
-    // Unused by the wire flow, kept small for testability of captcha fixtures.
+  function aesEcbDecryptRaw(data, key) {
+    if (!key || key.length !== 16) throw new Error('AES-128 key must be 16 bytes');
     if (data.length === 0 || data.length % 16 !== 0) throw new Error('bad AES block length');
     const inv = new Uint8Array(256);
     for (let i = 0; i < 256; i++) inv[SBOX[i]] = i;
@@ -201,6 +205,11 @@
       for (let i = 0; i < 16; i++) s[i] = inv[s[i]] ^ keys[i];
       out.set(s, off);
     }
+    return out;
+  }
+
+  function pkcs7Decrypt(data, key) {
+    const out = aesEcbDecryptRaw(data, key);
     const pad = out[out.length - 1];
     if (pad < 1 || pad > 16) throw new Error('bad PKCS7 padding');
     for (let i = out.length - pad; i < out.length; i++) if (out[i] !== pad) throw new Error('bad PKCS7 padding');
@@ -363,16 +372,526 @@
   }
   function sha1Hex(value) { return bytesToHex(sha1Bytes(utf8(value))); }
 
+  // ---- Sanwa envelope crypto (achilles request / heracles response) ----
+  const SANWA_XOR_KEY = 'dc02aa3fc4ece3098e145526cae87943';
+  const SANWA_CTX_TABLE_HEX =
+    '5552e478c9e6f9038e14552b83a03d11dc02aa35c4ece30386165526caea291b' +
+    '3602aa3eaaa5a748da6c5426d5e899bcdcb914a563c257c232181a9d4463f6e4' +
+    '5ba5386d7451584d029f982b1558ce43c3024ac0c422d1c746d300a90070df5d' +
+    '4dae33a462234bc78e148198512447e97798423fdbec03f68e97f2967007b28a' +
+    '677fe5f05c7acc923bdf5f530640bf47568523842e5959099114b5d9ca76bbcd' +
+    '57cb595a63272d098ed4abb02163b03651eaef35d5a51437b3ba8626d5e899bc' +
+    'dcfc9e5364aa4f2f8fe74553c419bcc9da65220f101c6c3d881cdd507c35de43' +
+    'c3024ac0c495a59f10ba364239c8ed864a428f282a74352e768a727943fad0c5' +
+    '29ff423fdbec03f68ecaa821b2381ca75019f3146bf68d5cac489d1e36c9ebce' +
+    '5824ed458971f8099114b5d9ca24878bb254ea96df75257c506c428601da2d49' +
+    '8f336625898b84581f7eed26d5e899bcdcc97a537a13b731838fe9a0e540547b' +
+    '541a29686aa5a13902b76faac3b19642c3024ac0c4ff6fca3532ca74f84c26c6' +
+    '90b5ab1a43176233ba083b7e9d0f481638ec6a870e77bfa329f68726cae8790a' +
+    '994cee91868c61';
+  const SANWA_MASK_HEX =
+    'e8b32bb07916f3efef5b82cf424653c79037f4d7c0378305ed81a9ea2172df48' +
+    'de8097e9a613909847598120b58b310119ec36478da673df08f6906b3726e505';
+  const SANWA_FORM_SIGN_SALT = '3542e676b4c80983f6131cdfe577ac9b';
+
+  const SANWA_PARITY = (function () {
+    const table = new Uint8Array(256);
+    for (let i = 0; i < 256; i++) {
+      let v = i;
+      let p = 0;
+      while (v) { p ^= v & 1; v >>= 1; }
+      table[i] = p;
+    }
+    return table;
+  })();
+
+  const SANWA_CTX = (function () {
+    const raw = hexToBytes(SANWA_CTX_TABLE_HEX);
+    const key = hexToBytes(SANWA_XOR_KEY);
+    const decoded = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) decoded[i] = raw[i] ^ key[i & 15];
+    const ctx = new Uint8Array(300);
+    for (let b = 0; b < 10; b++) {
+      for (let j = 0; j < 30; j++) ctx[b * 30 + j] = decoded[49 + 36 * b + j];
+    }
+    return ctx;
+  })();
+  const SANWA_MASK = hexToBytes(SANWA_MASK_HEX);
+
+  function bitReverse8(value) {
+    let out = 0;
+    for (let i = 0; i < 8; i++) out |= ((value >> i) & 1) << (7 - i);
+    return out;
+  }
+
+  function ideaMul(a, b) {
+    const x = a || 0x10000;
+    const y = b || 0x10000;
+    const p = (x * y) % 0x10001;
+    return p === 0x10000 ? 0 : p;
+  }
+
+  function ideaInv(value) {
+    if (value === 0) return 0;
+    let r0 = 0x10001;
+    let r1 = value;
+    let t0 = 0;
+    let t1 = 1;
+    while (r1) {
+      const q = Math.floor(r0 / r1);
+      const nr = r0 - q * r1;
+      r0 = r1;
+      r1 = nr;
+      const nt = t0 - q * t1;
+      t0 = t1;
+      t1 = nt;
+    }
+    t0 = ((t0 % 0x10001) + 0x10001) % 0x10001;
+    return t0 === 0x10000 ? 0 : t0;
+  }
+
+  function ideaKeySchedule(key16) {
+    const enc = new Uint16Array(52);
+    let cur = new Uint16Array(8);
+    for (let i = 0; i < 8; i++) cur[i] = (key16[2 * i] << 8) | key16[2 * i + 1];
+    enc.set(cur, 0);
+    for (let chunk = 1; chunk <= 6; chunk++) {
+      const nxt = new Uint16Array(8);
+      for (let j = 0; j < 8; j++) {
+        nxt[j] = ((cur[(j + 1) & 7] << 9) | (cur[(j + 2) & 7] >> 7)) & 0xffff;
+      }
+      cur = nxt;
+      const off = 8 * chunk;
+      for (let j = 0; j < 8 && off + j < 52; j++) enc[off + j] = cur[j];
+    }
+    return enc;
+  }
+
+  function ideaDecryptKeySchedule(enc) {
+    const dec = new Uint16Array(52);
+    for (let r = 0; r < 8; r++) {
+      const b = 6 * r;
+      dec[b] = ideaInv(enc[b]);
+      dec[b + 1] = (-enc[b + 1]) & 0xffff;
+      dec[b + 2] = (-enc[b + 2]) & 0xffff;
+      dec[b + 3] = ideaInv(enc[b + 3]);
+      dec[b + 4] = enc[b + 4];
+      dec[b + 5] = enc[b + 5];
+    }
+    dec[48] = ideaInv(enc[48]);
+    dec[49] = (-enc[49]) & 0xffff;
+    dec[50] = (-enc[50]) & 0xffff;
+    dec[51] = ideaInv(enc[51]);
+    return dec;
+  }
+
+  function ideaEncryptBlock(input, inOff, output, outOff, k) {
+    let x0 = (input[inOff] << 8) | input[inOff + 1];
+    let x1 = (input[inOff + 2] << 8) | input[inOff + 3];
+    let x2 = (input[inOff + 4] << 8) | input[inOff + 5];
+    let x3 = (input[inOff + 6] << 8) | input[inOff + 7];
+    for (let r = 0; r < 8; r++) {
+      const b = 6 * r;
+      const a = ideaMul(x0, k[b]);
+      const bb = (x1 + k[b + 1]) & 0xffff;
+      const c = (x2 + k[b + 2]) & 0xffff;
+      const d = ideaMul(x3, k[b + 3]);
+      const t0 = ideaMul(a ^ c, k[b + 4]);
+      const t1 = ideaMul(((bb ^ d) + t0) & 0xffff, k[b + 5]);
+      const t2 = (t0 + t1) & 0xffff;
+      x0 = a ^ t1;
+      x1 = c ^ t1;
+      x2 = bb ^ t2;
+      x3 = d ^ t2;
+    }
+    const z0 = ideaMul(x0, k[48]);
+    const z1 = (x2 + k[49]) & 0xffff;
+    const z2 = (x1 + k[50]) & 0xffff;
+    const z3 = ideaMul(x3, k[51]);
+    output[outOff] = z0 >> 8;
+    output[outOff + 1] = z0 & 0xff;
+    output[outOff + 2] = z1 >> 8;
+    output[outOff + 3] = z1 & 0xff;
+    output[outOff + 4] = z2 >> 8;
+    output[outOff + 5] = z2 & 0xff;
+    output[outOff + 6] = z3 >> 8;
+    output[outOff + 7] = z3 & 0xff;
+  }
+
+  function ideaDecryptBlock(input, inOff, output, outOff, dk) {
+    const z0 = (input[inOff] << 8) | input[inOff + 1];
+    const z1 = (input[inOff + 2] << 8) | input[inOff + 3];
+    const z2 = (input[inOff + 4] << 8) | input[inOff + 5];
+    const z3 = (input[inOff + 6] << 8) | input[inOff + 7];
+    let x0 = ideaMul(z0, dk[48]);
+    let x2 = (z1 + dk[49]) & 0xffff;
+    let x1 = (z2 + dk[50]) & 0xffff;
+    let x3 = ideaMul(z3, dk[51]);
+    for (let r = 7; r >= 0; r--) {
+      const b = 6 * r;
+      const t0 = ideaMul(x0 ^ x1, dk[b + 4]);
+      const t1 = ideaMul(((x2 ^ x3) + t0) & 0xffff, dk[b + 5]);
+      const t2 = (t0 + t1) & 0xffff;
+      const a = x0 ^ t1;
+      const c = x1 ^ t1;
+      const bb = x2 ^ t2;
+      const d = x3 ^ t2;
+      x0 = ideaMul(a, dk[b]);
+      x1 = (bb + dk[b + 1]) & 0xffff;
+      x2 = (c + dk[b + 2]) & 0xffff;
+      x3 = ideaMul(d, dk[b + 3]);
+    }
+    output[outOff] = x0 >> 8;
+    output[outOff + 1] = x0 & 0xff;
+    output[outOff + 2] = x1 >> 8;
+    output[outOff + 3] = x1 & 0xff;
+    output[outOff + 4] = x2 >> 8;
+    output[outOff + 5] = x2 & 0xff;
+    output[outOff + 6] = x3 >> 8;
+    output[outOff + 7] = x3 & 0xff;
+  }
+
+  function ideaEcbEncrypt(data, key16) {
+    if (data.length % 8 !== 0) throw new Error('IDEA input must be a multiple of 8 bytes');
+    const k = ideaKeySchedule(key16);
+    const out = new Uint8Array(data.length);
+    for (let off = 0; off < data.length; off += 8) ideaEncryptBlock(data, off, out, off, k);
+    return out;
+  }
+
+  function ideaEcbDecrypt(data, key16) {
+    if (!data.length || data.length % 8 !== 0) throw new Error('IDEA input must be a non-empty multiple of 8 bytes');
+    const dk = ideaDecryptKeySchedule(ideaKeySchedule(key16));
+    const out = new Uint8Array(data.length);
+    for (let off = 0; off < data.length; off += 8) ideaDecryptBlock(data, off, out, off, dk);
+    return out;
+  }
+
+  function sanwaMixedIdeaEncrypt(data, key16) {
+    if (!data.length || data.length % 8 !== 0) throw new Error('IDEA input must be a non-empty multiple of 8 bytes');
+    const k = ideaKeySchedule(key16);
+    const out = new Uint8Array(data.length);
+    for (let b = 0; b < data.length / 8; b++) {
+      const off = b * 8;
+      if ((b & 1) === 0) ideaEncryptBlock(data, off, out, off, k);
+      else for (let j = 0; j < 8; j++) out[off + j] = data[off + j] ^ key16[j];
+    }
+    return out;
+  }
+
+  function sanwaMixedIdeaDecrypt(data, key16) {
+    if (!data.length || data.length % 8 !== 0) throw new Error('IDEA input must be a non-empty multiple of 8 bytes');
+    const dk = ideaDecryptKeySchedule(ideaKeySchedule(key16));
+    const out = new Uint8Array(data.length);
+    for (let b = 0; b < data.length / 8; b++) {
+      const off = b * 8;
+      if ((b & 1) === 0) ideaDecryptBlock(data, off, out, off, dk);
+      else for (let j = 0; j < 8; j++) out[off + j] = data[off + j] ^ key16[j];
+    }
+    return out;
+  }
+
+  function sanwaMixedAesEncrypt(data, key16) {
+    if (!data.length || data.length % 16 !== 0) throw new Error('AES input must be a non-empty multiple of 16 bytes');
+    const keys = expandAesKey(key16);
+    const out = new Uint8Array(data.length);
+    for (let b = 0; b < data.length / 16; b++) {
+      const off = b * 16;
+      if ((b & 1) === 0) aesEncryptBlock(data, off, keys, out, off);
+      else for (let j = 0; j < 16; j++) out[off + j] = data[off + ((j + b) & 15)];
+    }
+    return out;
+  }
+
+  function sanwaMixedAesDecrypt(data, key16) {
+    if (!data.length || data.length % 16 !== 0) throw new Error('AES input must be a non-empty multiple of 16 bytes');
+    const blocks = data.length / 16;
+    const evenCount = Math.ceil(blocks / 2);
+    const evenIn = new Uint8Array(evenCount * 16);
+    for (let b = 0; b < blocks; b += 2) evenIn.set(data.subarray(b * 16, b * 16 + 16), (b >> 1) * 16);
+    const evenOut = aesEcbDecryptRaw(evenIn, key16);
+    const out = new Uint8Array(data.length);
+    for (let b = 0; b < blocks; b++) {
+      const off = b * 16;
+      if ((b & 1) === 0) out.set(evenOut.subarray((b >> 1) * 16, (b >> 1) * 16 + 16), off);
+      else for (let j = 0; j < 16; j++) out[off + j] = data[off + ((j - b) & 15)];
+    }
+    return out;
+  }
+
+  function randomBytes(length) {
+    const out = new Uint8Array(length);
+    if (global && global.crypto && typeof global.crypto.getRandomValues === 'function') {
+      try { global.crypto.getRandomValues(out); return out; } catch (_) {}
+    }
+    for (let i = 0; i < length; i++) out[i] = Math.floor(Math.random() * 256);
+    return out;
+  }
+
+  function makeSanwaState36() {
+    const bytes = randomBytes(16);
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = bytesToHex(bytes, false);
+    return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+  }
+
+  function sanwaDeriveKey32(state36) {
+    const text = String(state36 == null ? '' : state36);
+    const md5 = md5Bytes(utf8(text));
+    if (/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(text)) {
+      const raw = hexToBytes(text.replace(/-/g, ''));
+      const out = new Uint8Array(32);
+      for (let i = 0; i < 16; i++) {
+        out[2 * i] = md5[i];
+        out[2 * i + 1] = raw[15 - i];
+      }
+      return out;
+    }
+    return utf8(bytesToHex(md5, true));
+  }
+
+  function sanwaZone3() {
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      const b = SANWA_CTX[0x30 + i];
+      if (b === 0) break;
+      out.push((~b) & 0xff);
+    }
+    return new Uint8Array(out);
+  }
+
+  function sanwaWorkDerive(key32, mode) {
+    const base = mode !== 0 ? 0 : 17;
+    const state32 = new Uint8Array(32);
+    for (let i = 0; i < 16; i++) {
+      const off = 3 * (base + i);
+      const r = i % 3;
+      if (r === 0) {
+        state32[2 * i] = SANWA_CTX[off + 1];
+        state32[2 * i + 1] = SANWA_CTX[off + 2];
+      } else if (r === 1) {
+        state32[2 * i] = SANWA_CTX[off];
+        state32[2 * i + 1] = SANWA_CTX[off + 2];
+      } else {
+        state32[2 * i] = SANWA_CTX[off];
+        state32[2 * i + 1] = SANWA_CTX[off + 1];
+      }
+    }
+    const work = new Uint8Array(216);
+    for (let i = 0; i < 32; i++) {
+      const k = key32[i];
+      const s = state32[i];
+      const v = SANWA_PARITY[k] === 1
+        ? (s ^ (k ^ (k >> 1))) & 0xff
+        : (k ^ bitReverse8((~s) & 0xff)) & 0xff;
+      work[0x4e + i] = v;
+      work[0x86 + i] = v;
+    }
+    const p = work.subarray(0x86, 0x86 + 32);
+    let seed = 1;
+    for (let n = 0; n < 7; n++) {
+      p[0] ^= (SBOX[p[0x1d]] ^ seed) & 0xff;
+      p[1] ^= SBOX[p[0x1e]];
+      p[2] ^= SBOX[p[0x1f]];
+      p[3] ^= SBOX[p[0x1c]];
+      seed = ((seed << 1) ^ ((seed >> 7) * 0x1b)) & 0xff;
+      for (let i = 4; i <= 12; i += 4) {
+        for (let j = 0; j < 4; j++) p[i + j] ^= p[i - 4 + j];
+      }
+      for (let j = 0; j < 4; j++) p[16 + j] ^= SBOX[p[12 + j]];
+      for (let i = 20; i <= 28; i += 4) {
+        for (let j = 0; j < 4; j++) p[i + j] ^= p[i - 4 + j];
+      }
+    }
+    return work;
+  }
+
+  function sanwaPad(bytes, block) {
+    const pad = block - (bytes.length % block);
+    const out = new Uint8Array(bytes.length + pad);
+    out.set(bytes, 0);
+    out.fill(pad, bytes.length);
+    return out;
+  }
+
+  function sanwaUnpad(bytes, block) {
+    if (!bytes.length || bytes.length % block !== 0) throw new Error('bad Sanwa block length');
+    const pad = bytes[bytes.length - 1];
+    if (pad < 1 || pad > block || pad > bytes.length) throw new Error('bad Sanwa padding');
+    for (let i = bytes.length - pad; i < bytes.length; i++) {
+      if (bytes[i] !== pad) throw new Error('bad Sanwa padding');
+    }
+    return bytes.subarray(0, bytes.length - pad);
+  }
+
+  function sanwaMetaBytes(state36, zone3) {
+    return concatBytes(
+      utf8('param\x1f' + state36 + '\x1eversion\x1f'),
+      zone3,
+      utf8('\x1eplatform\x1fandroid\x1eec\x1f1')
+    );
+  }
+
+  function sanwaAchillesEncrypt(input, options) {
+    const opts = options || {};
+    const inputBytes = typeof input === 'string'
+      ? utf8(input)
+      : (isByteArray(input) ? input : utf8(String(input == null ? '' : input)));
+    const block16 = !!opts.block16;
+    const block = block16 ? 16 : 8;
+    const padded = sanwaPad(inputBytes, block);
+    const state36 = opts.state36 ? String(opts.state36) : makeSanwaState36();
+    const key32 = sanwaDeriveKey32(state36);
+    const work = sanwaWorkDerive(key32, 1);
+    const zone3 = sanwaZone3();
+    const meta = sanwaMetaBytes(state36, zone3);
+    const meta64 = base64Encode(meta, false);
+    let key16 = null;
+    if (Object.prototype.hasOwnProperty.call(opts, 'key16')) {
+      if (opts.key16 === null || opts.key16 === undefined) key16 = null;
+      else if (isByteArray(opts.key16)) key16 = opts.key16;
+      else key16 = hexToBytes(String(opts.key16));
+    } else {
+      key16 = randomBytes(16);
+    }
+    let cipherblob;
+    if (key16 === null) {
+      const ivKey = work.subarray(0x4e, 0x4e + 16);
+      cipherblob = ideaEcbEncrypt(padded, ivKey);
+    } else {
+      if (key16.length !== 16) throw new Error('Sanwa key must be 16 bytes');
+      if (block16) cipherblob = concatBytes(sanwaMixedAesEncrypt(padded, key16), key16);
+      else cipherblob = concatBytes(sanwaMixedIdeaEncrypt(padded, key16), key16);
+    }
+    const hash = bytesToHex(md5Bytes(concatBytes(cipherblob, key32)), true);
+    const envelope = concatBytes(utf8(hash + '.' + meta64 + '.'), cipherblob);
+    return {
+      bytes: envelope,
+      envelope: envelope,
+      state36: state36,
+      key32: key32,
+      key16: key16,
+      meta: meta,
+      metaText: fromUtf8(meta),
+      meta64: meta64,
+      cipherblob: cipherblob,
+      hash: hash,
+    };
+  }
+
+  function sanwaAchillesDecrypt(input, options) {
+    const opts = options || {};
+    const raw = isByteArray(input) ? input : base64Decode(String(input == null ? '' : input));
+    const firstDot = raw.indexOf(0x2e);
+    const secondDot = firstDot >= 0 ? raw.indexOf(0x2e, firstDot + 1) : -1;
+    if (firstDot !== 32 || secondDot < 0) throw new Error('invalid Sanwa envelope');
+    const hashHex = fromUtf8(raw.subarray(0, 32));
+    const metaBytes = base64Decode(fromUtf8(raw.subarray(firstDot + 1, secondDot)));
+    const cipherblob = raw.subarray(secondDot + 1);
+    const metaText = fromUtf8(metaBytes);
+    const prefix = 'param\x1f';
+    if (metaText.slice(0, prefix.length) !== prefix) throw new Error('invalid Sanwa metadata');
+    const end = metaText.indexOf('\x1e', prefix.length);
+    if (end < 0) throw new Error('invalid Sanwa metadata');
+    const state36 = metaText.slice(prefix.length, end);
+    const key32 = sanwaDeriveKey32(state36);
+    const expectedHash = bytesToHex(md5Bytes(concatBytes(cipherblob, key32)), true);
+    if (hashHex !== expectedHash) throw new Error('Sanwa envelope hash mismatch');
+    function tryDecrypt(key16Provided, block16) {
+      if (key16Provided) {
+        if (cipherblob.length <= 16) throw new Error('invalid Sanwa cipherblob');
+        const key16 = cipherblob.subarray(cipherblob.length - 16);
+        const cipher = cipherblob.subarray(0, cipherblob.length - 16);
+        const block = block16 ? 16 : 8;
+        if (!cipher.length || cipher.length % block !== 0) throw new Error('invalid Sanwa cipherblob');
+        const plain = block16 ? sanwaMixedAesDecrypt(cipher, key16) : sanwaMixedIdeaDecrypt(cipher, key16);
+        return { plaintext: sanwaUnpad(plain, block), key16: key16, block16: block16 };
+      }
+      if (!cipherblob.length || cipherblob.length % 8 !== 0) throw new Error('invalid Sanwa cipherblob');
+      const work = sanwaWorkDerive(key32, 1);
+      const ivKey = work.subarray(0x4e, 0x4e + 16);
+      return { plaintext: sanwaUnpad(ideaEcbDecrypt(cipherblob, ivKey), 8), key16: null, block16: false };
+    }
+    let result = null;
+    if (opts.mode === 'trailer') {
+      result = tryDecrypt(true, false);
+    } else if (opts.mode === 'trailer-aes') {
+      result = tryDecrypt(true, true);
+    } else if (opts.mode === 'iv') {
+      result = tryDecrypt(false, false);
+    } else {
+      try { result = tryDecrypt(true, false); } catch (_) {}
+      if (!result) { try { result = tryDecrypt(true, true); } catch (_) {} }
+      if (!result) result = tryDecrypt(false, false);
+    }
+    return {
+      state36: state36,
+      key32: key32,
+      metaText: metaText,
+      metaBytes: metaBytes,
+      cipherblob: cipherblob,
+      hash: hashHex,
+      plaintext: result.plaintext,
+      text: fromUtf8(result.plaintext),
+      key16: result.key16,
+    };
+  }
+
+  function sanwaHeraclesDecrypt(input) {
+    const raw = isByteArray(input) ? input : base64Decode(String(input == null ? '' : input));
+    if (raw.length < 33 || raw[0x20] !== 0x1f) throw new Error('invalid Sanwa response');
+    let state36 = '';
+    let k = 0;
+    for (let pos = 0; pos < 36; pos++) {
+      if (pos === 8 || pos === 13 || pos === 18 || pos === 23) {
+        state36 += '-';
+        continue;
+      }
+      const mask = (SANWA_MASK[k] & 0xf0) | (SANWA_MASK[0x20 + k] & 0x0f);
+      state36 += String.fromCharCode(raw[k] ^ mask);
+      k++;
+    }
+    const key32 = sanwaDeriveKey32(state36);
+    const work = sanwaWorkDerive(key32, 0);
+    const key16 = work.subarray(0x86, 0x86 + 16);
+    const cipher = raw.subarray(0x21);
+    if (!cipher.length || cipher.length % 8 !== 0) throw new Error('invalid Sanwa ciphertext');
+    const plaintext = sanwaUnpad(ideaEcbDecrypt(cipher, key16), 8);
+    return { state36: state36, key32: key32, key16: key16, plaintext: plaintext, text: fromUtf8(plaintext) };
+  }
+
+  function sanwaEncodeResponse(input, options) {
+    const opts = options || {};
+    const plainBytes = typeof input === 'string'
+      ? utf8(input)
+      : (isByteArray(input) ? input : utf8(String(input == null ? '' : input)));
+    const state36 = opts.state36 ? String(opts.state36) : makeSanwaState36();
+    const key32 = sanwaDeriveKey32(state36);
+    const work = sanwaWorkDerive(key32, 0);
+    const key16 = work.subarray(0x86, 0x86 + 16);
+    const cipher = ideaEcbEncrypt(sanwaPad(plainBytes, 8), key16);
+    const masked = new Uint8Array(32);
+    let k = 0;
+    for (let pos = 0; pos < 36; pos++) {
+      if (pos === 8 || pos === 13 || pos === 18 || pos === 23) continue;
+      const mask = (SANWA_MASK[k] & 0xf0) | (SANWA_MASK[0x20 + k] & 0x0f);
+      masked[k] = state36.charCodeAt(pos) ^ mask;
+      k++;
+    }
+    const bytes = concatBytes(masked, new Uint8Array([0x1f]), cipher);
+    return { bytes: bytes, data: base64Encode(bytes, true), state36: state36, key16: key16 };
+  }
+
   function encryptLoginPhone(phone) {
     const value = phone == null ? '' : String(phone);
-    if (!value) return '_1';
     const pad = 16 - (value.length % 16);
     let padded = value;
     for (let i = 0; i < pad; i++) padded += String.fromCharCode(pad);
     const bytes = utf8(padded);
     if (bytes.length % 16 !== 0) return '_1';
     try {
-      return base64Encode(aesEcbEncrypt(bytes, utf8(LOGIN_KEY), false), false) + '_1';
+      return bytesToHex(aesEcbEncrypt(bytes, utf8(LOGIN_KEY), false), false) + '_1';
     } catch (_) {
       return '_1';
     }
@@ -676,6 +1195,64 @@
     return makeError(st.status, st.code, String(msg), raw == null ? text || null : raw, captcha);
   }
 
+  function getResponseHeader(res, name) {
+    if (!res || !res.headers) return null;
+    const headers = res.headers;
+    if (typeof headers.get === 'function') {
+      const value = headers.get(name);
+      return value == null ? null : String(value);
+    }
+    const lower = String(name).toLowerCase();
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === lower) return headers[key] == null ? null : String(headers[key]);
+    }
+    return null;
+  }
+
+  function maybeDecryptSanwaResponse(res, raw) {
+    if (!raw || typeof raw !== 'object' || typeof raw.data !== 'string' || !raw.data) {
+      return { raw: raw, decrypted: false };
+    }
+    const sks = getResponseHeader(res, 'sks');
+    let mode = '';
+    if (sks != null && sks !== '') {
+      mode = String(sks.split(',')[0] || '').trim();
+      if (mode !== '' && mode !== '1') return { raw: raw, decrypted: false };
+    }
+    try {
+      const bytes = base64Decode(raw.data);
+      if (bytes.length < 33 || bytes[32] !== 0x1f) {
+        if (mode === '1') throw new Error('invalid Sanwa response envelope');
+        return { raw: raw, decrypted: false };
+      }
+      const plain = sanwaHeraclesDecrypt(bytes);
+      const parsed = JSON.parse(fromUtf8(plain.plaintext));
+      if (!parsed || typeof parsed !== 'object') throw new Error('invalid Sanwa response JSON');
+      return { raw: parsed, decrypted: true, wire: raw };
+    } catch (cause) {
+      if (mode === '1') {
+        const st = responseStatus(res, raw);
+        throw makeError(st.status, st.code, 'Sanwa response decrypt failed: ' + (cause && cause.message ? cause.message : 'invalid'), raw, null);
+      }
+      return { raw: raw, decrypted: false };
+    }
+  }
+
+  function extractLoginSession(loginRaw) {
+    const data = loginRaw && typeof loginRaw === 'object' ? loginRaw.data : null;
+    const loginInfo = data && typeof data === 'object' ? data.loginInfo : null;
+    const token = (loginInfo && loginInfo.loginToken) || (data && (data.loginToken || data.accessToken)) || (loginRaw && loginRaw.loginToken) || '';
+    const user = (data && typeof data === 'object' && data.userInfo) ? data.userInfo : (data || null);
+    return { user: user, token: token };
+  }
+
+  async function storeLoginSession(user, token) {
+    await storageSet(STORAGE_KEY, { user: user, token: token });
+    memory.token = token;
+    memory.user = user;
+    if (token) memory.captchaLtoken = token;
+  }
+
   async function postSigned(path, params, options) {
     const opts = options || {};
     const token = opts.token !== undefined ? opts.token : await currentToken();
@@ -846,16 +1423,107 @@
       cipherParam: 'userName',
     };
     const result = await postSigned('/api/v1/app/user_core/users/unionLogin', params, { token: '' });
-    const raw = result.raw;
-    const data = raw && typeof raw === 'object' ? raw.data : null;
-    const loginInfo = data && typeof data === 'object' ? data.loginInfo : null;
-    const token = (loginInfo && loginInfo.loginToken) || (data && (data.loginToken || data.accessToken)) || (raw && raw.loginToken) || '';
-    const user = (data && typeof data === 'object' && data.userInfo) ? data.userInfo : (data || null);
-    await storageSet(STORAGE_KEY, { user: user, token: token });
-    memory.token = token;
-    memory.user = user;
-    if (token) memory.captchaLtoken = token;
-    return { user: user, token: token, raw: raw };
+    const decoded = maybeDecryptSanwaResponse(result.response, result.raw);
+    const loginRaw = decoded.raw;
+    const extracted = extractLoginSession(loginRaw);
+    await storeLoginSession(extracted.user, extracted.token);
+    const out = { user: extracted.user, token: extracted.token, raw: loginRaw };
+    if (decoded.decrypted) out.rawWire = decoded.wire;
+    return out;
+  }
+
+  async function loginWithCode(credentials) {
+    const input = credentials || {};
+    const phone = input.phone == null ? '' : String(input.phone);
+    const code = input.code == null ? '' : String(input.code);
+    const rawCountry = input.countryCode == null || input.countryCode === '' ? 86 : input.countryCode;
+    let countryCode = Number.parseInt(String(rawCountry), 10);
+    if (!Number.isFinite(countryCode)) countryCode = 86;
+    const params = {
+      userName: encryptLoginPhone(phone),
+      code: code,
+      type: 'code',
+      countryCode: countryCode,
+      cipherParam: 'userName',
+    };
+    const result = await postSigned('/api/v1/app/user_core/users/unionLogin', params, { token: '' });
+    const decoded = maybeDecryptSanwaResponse(result.response, result.raw);
+    const loginRaw = decoded.raw;
+    const extracted = extractLoginSession(loginRaw);
+    await storeLoginSession(extracted.user, extracted.token);
+    const out = { user: extracted.user, token: extracted.token, raw: loginRaw };
+    if (decoded.decrypted) out.rawWire = decoded.wire;
+    return out;
+  }
+
+  async function sendCaptcha(credentials) {
+    const input = credentials || {};
+    const phone = input.phone == null ? '' : String(input.phone);
+    const rawCountry = input.countryCode == null || input.countryCode === '' ? 86 : input.countryCode;
+    let countryCode = Number.parseInt(String(rawCountry), 10);
+    if (!Number.isFinite(countryCode)) countryCode = 86;
+    const token = await currentToken();
+    const now = Date.now();
+    const mobile = encryptLoginPhone(phone);
+    const cc = String(countryCode);
+    const newSignMap = {
+      msgType: '0',
+      typeId: '1',
+      riskTypeId: '1',
+      mobile: mobile,
+      countryCode: cc,
+      cipherParam: 'mobile',
+      uuid: DEVICE_UUID,
+      platform: 'android',
+      v: APP_VERSION,
+      loginToken: token,
+      timestamp: String(now),
+    };
+    let newSignSource = '';
+    for (const key of Object.keys(newSignMap).sort()) newSignSource += key + serializeSignValue(newSignMap[key]);
+    const newSign = md5Hex(duHelperDoWork(newSignSource));
+    const signMap = {
+      typeId: '1',
+      riskTypeId: '1',
+      mobile: mobile,
+      countryCode: cc,
+      cipherParam: 'mobile',
+      uuid: DEVICE_UUID,
+      platform: 'android',
+      v: APP_VERSION,
+      loginToken: token,
+    };
+    let signSource = '';
+    for (const key of Object.keys(signMap).sort()) signSource += key + serializeSignValue(signMap[key]);
+    const sign = md5Hex(signSource + SANWA_FORM_SIGN_SALT);
+    const form = 'msgType=0&typeId=1&riskTypeId=1&mobile=' + encodeURIComponent(mobile) +
+      '&countryCode=' + encodeURIComponent(cc) + '&cipherParam=mobile&sign=' + encodeURIComponent(sign);
+    const encrypted = sanwaAchillesEncrypt(form, { key16: randomBytes(16), block16: false });
+    const payload = 'data=' + base64Encode(encrypted.bytes, true);
+    const headers = buildHeaders(token, now);
+    headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=utf-8';
+    headers['sks'] = '1,adwx';
+    const url = APP_BASE + '/api/v1/app/user/ice/user/sendCaptcha?newSign=' + encodeURIComponent(newSign);
+    let res;
+    try {
+      res = await global.fetch(url, { method: 'POST', headers: headers, body: payload });
+    } catch (cause) {
+      throw makeError(0, 0, cause && cause.message ? cause.message : 'Network error', null, null);
+    }
+    const parsed = await readFetchResponse(res);
+    const raw = parsed.raw;
+    const httpOk = responseIsHttpOk(res);
+    const businessBad = raw && typeof raw === 'object' && (
+      (raw.status !== undefined && raw.status !== null && Number(raw.status) !== 200) ||
+      (raw.code !== undefined && raw.code !== null && Number(raw.code) !== 200)
+    );
+    if (!httpOk || businessBad) throw errorFromResponse(res, raw, parsed.text, 'Dewu sendCaptcha failed');
+    if (!raw || typeof raw !== 'object') throw makeError(200, 0, 'Invalid sendCaptcha response', raw, null);
+    let status = 200;
+    if (raw.status !== undefined && raw.status !== null) status = Number(raw.status);
+    else if (raw.code !== undefined && raw.code !== null) status = Number(raw.code);
+    else if (res && Number.isFinite(Number(res.status))) status = Number(res.status);
+    return { ok: true, raw: raw, status: status };
   }
 
   async function session() {
@@ -989,8 +1657,20 @@
 
   const api = {
     login: login,
+    loginWithCode: loginWithCode,
+    sendCaptcha: sendCaptcha,
     session: session,
     logout: logout,
+    sanwa: {
+      encryptPhone: encryptLoginPhone,
+      makeState: makeSanwaState36,
+      deriveKey32: sanwaDeriveKey32,
+      workDerive: sanwaWorkDerive,
+      achillesEncrypt: sanwaAchillesEncrypt,
+      achillesDecrypt: sanwaAchillesDecrypt,
+      heraclesDecrypt: sanwaHeraclesDecrypt,
+      encodeResponse: sanwaEncodeResponse,
+    },
     fetchOrders: fetchOrders,
     fetchDetail: fetchDetail,
     fetchTrace: fetchTrace,

@@ -19,20 +19,23 @@
  <main>
   <section id="dewu-login" class="dewu-card" aria-labelledby="dewu-login-title">
    <h2 id="dewu-login-title">Вход в Dewu</h2>
-   <p class="dewu-muted">Войдите, чтобы посмотреть свои заказы.</p>
-   <form id="dewu-form" method="post" autocomplete="off">
+   <p class="dewu-muted">Войдите по SMS, чтобы посмотреть свои заказы.</p>
+   <form id="dewu-form" method="post" autocomplete="off" novalidate>
     <fieldset id="dewu-fields" disabled>
      <div class="dewu-phone-row">
       <label>Код страны
-       <input id="dewu-country" type="text" inputmode="numeric" value="86" pattern="[0-9]{1,4}" required>
+       <input id="dewu-country" type="text" inputmode="numeric" autocomplete="tel-country-code" value="86" required>
       </label>
       <label>Телефон
-       <input id="dewu-phone" type="tel" required>
+       <input id="dewu-phone" type="tel" autocomplete="tel-national" required>
       </label>
      </div>
-     <label>Пароль
-      <input id="dewu-password" type="password" required>
-     </label>
+     <div class="dewu-code-row">
+      <label>Код из SMS
+       <input id="dewu-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Код" required>
+      </label>
+      <button id="dewu-send-code" class="secondary" type="button">Получить код</button>
+     </div>
      <button class="primary" type="submit">Войти</button>
     </fieldset>
    </form>

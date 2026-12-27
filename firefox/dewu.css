@@ -5,8 +5,12 @@
 .dewu .dewu-card{padding:clamp(14px,4vw,24px);border:1px solid var(--line);border-radius:var(--radius-box);background:var(--surface);box-shadow:var(--shadow-card)}
 #dewu-login{max-width:530px;margin-inline:auto}
 .dewu fieldset{display:grid;gap:12px;min-width:0;margin:0;padding:0;border:0}
-.dewu-phone-row{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:10px}
+.dewu-phone-row,.dewu-code-row{display:grid;gap:10px}
+.dewu-phone-row{grid-template-columns:7rem minmax(0,1fr)}
+.dewu-code-row{grid-template-columns:minmax(0,1fr) 15rem;align-items:end}
 .dewu input{font-size:16px}
+#dewu-code,#dewu-send-code{font-variant-numeric:tabular-nums}
+#dewu-send-code{min-height:46px;margin-bottom:4px;text-align:center}
 .dewu-muted{color:var(--muted)}
 .dewu-error{color:var(--alert);background:var(--alert-soft);padding:10px 12px;border-radius:var(--radius-field)}
 .dewu [role="alert"]:empty,.dewu [role="status"]:empty{padding:0;margin:0}
@@ -36,6 +40,7 @@
  .dewu-order-fields{grid-template-columns:minmax(0,1fr);gap:2px}
  .dewu-order-fields dd + dt{margin-top:6px}
  .dewu-phone-row{grid-template-columns:minmax(5rem,1fr) minmax(0,2fr)}
+ .dewu-code-row{grid-template-columns:minmax(0,1fr)}
 }
 #dewu-captcha{max-width:530px;margin:12px auto 0}
 .dewu-captcha .line{align-items:center}

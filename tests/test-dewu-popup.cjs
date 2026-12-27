@@ -1,10 +1,11 @@
-// Real packaged Chromium extension for Dewu: popup -> login -> lazy iframe
+// Real packaged Chromium extension for Dewu: popup -> SMS login -> lazy iframe
 // captcha bridge -> verify -> repeated login -> real BuyerOrderModel orders.
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require('playwright');
 const addon=path.resolve(__dirname,'../build/extensions/CargoXXL-Chromium');
 const captchaUrl='https://davstatic.dewu.com/captcha.html';
+const phone='2025550142',code='072148';
 const fixture=`<!doctype html><html><head><meta charset="utf-8"><title>captcha fixture</title></head><body>
 <script>
 window.__calls=[];
@@ -43,7 +44,7 @@ const json=body=>({
  });
  try{
   ctx.setDefaultTimeout(10000);
-  let captchaRouteHits=0,loginCalls=0,captchaStartCalls=0,captchaVerifyCalls=0,ordersCalls=0;
+  let captchaRouteHits=0,loginCalls=0;
   const appRequests=[];
   await ctx.route('**/*',route=>{
    const req=route.request(),url=new URL(req.url());
@@ -59,7 +60,6 @@ const json=body=>({
     })
    }
    if(url.hostname==='app.dewu.com'){
-    appRequests.push({method:req.method(),url:url.href,headers:req.headers(),body:req.postData()});
     if(req.method()==='OPTIONS'){
      return route.fulfill({
       status:204,
@@ -70,7 +70,11 @@ const json=body=>({
       }
      })
     }
-    if(url.pathname.endsWith('/user_core/users/unionLogin')){
+    appRequests.push({method:req.method(),path:url.pathname,headers:req.headers(),body:req.postData()});
+    if(url.pathname.endsWith('/sendCaptcha')){
+     return route.fulfill(json({status:200,data:{}}))
+    }
+    if(url.pathname.endsWith('/unionLogin')){
      loginCalls++;
      if(loginCalls===1){
       return route.fulfill(json({
@@ -84,15 +88,12 @@ const json=body=>({
      }))
     }
     if(url.pathname.endsWith('/captcha/app_call')){
-     captchaStartCalls++;
      return route.fulfill(json({code:1,msg:'ok',data:JSON.stringify({bgImage:encodedBg,sw:'1'})}))
     }
     if(url.pathname.endsWith('/captcha/app_verify')){
-     captchaVerifyCalls++;
      return route.fulfill(json({code:1,msg:'verified',data:JSON.stringify({code:1,isAly:1})}))
     }
     if(url.pathname.endsWith('/order/buyerOrderList/agg')){
-     ordersCalls++;
      return route.fulfill(json({
       status:200,
       data:{
@@ -136,8 +137,16 @@ const json=body=>({
   assert.equal(captchaRouteHits,0,'captcha.html must not load before captcha');
   await page.locator('#dewu-fields').waitFor({state:'visible'});
   await page.waitForFunction(()=>!document.querySelector('#dewu-fields').disabled);
-  await page.locator('#dewu-phone').fill('13800000000');
-  await page.locator('#dewu-password').fill('browser-secret');
+  assert.equal(await page.locator('#dewu-form input[type=password]').count(),0);
+  await page.locator('#dewu-country').fill('1');
+  await page.locator('#dewu-phone').fill(phone);
+  const send=page.locator('#dewu-send-code');
+  await send.click();
+  await page.getByText('Код отправлен',{exact:true}).waitFor();
+  assert.equal(await send.isDisabled(),true);
+  assert.match(await send.textContent(),/Отправить повторно/);
+  assert.equal(captchaRouteHits,0);
+  await page.locator('#dewu-code').fill(code);
   await page.locator('#dewu-form button[type=submit]').click();
   await page.locator('#dewu-captcha').waitFor({state:'visible'});
   await page.waitForFunction(src=>document.querySelector('#dewu-captcha-frame').getAttribute('src')===src,captchaUrl);
@@ -179,39 +188,43 @@ const json=body=>({
   assert.equal(verify.lang,'zh');
   assert.equal(typeof verify.data,'string');
   assert.deepEqual(JSON.parse(verify.data),{code:1,isAly:1});
-  assert.equal(loginCalls,2,'login must be retried with the pending credentials');
-  assert.equal(captchaStartCalls,1);
-  assert.equal(captchaVerifyCalls,1);
-  assert.equal(ordersCalls,1);
   assert.equal(await page.locator('#dewu-captcha').isHidden(),true);
-  assert.equal(await page.locator('#dewu-password').inputValue(),'');
-  assert.equal((await page.content()).includes('browser-secret'),false,'password must not remain in DOM');
-  const leak=await page.evaluate(async()=>{
+  assert.equal(await page.locator('#dewu-phone').inputValue(),'');
+  assert.equal(await page.locator('#dewu-code').inputValue(),'');
+  const leak=await page.evaluate(async({phone,code})=>{
+   const containsCredential=text=>[phone,code].some(value=>text.includes(value));
    const stored=await chrome.storage.local.get(null);
    return {
-    dom:(document.body.textContent||'').includes('browser-secret'),
-    local:JSON.stringify(localStorage).includes('browser-secret'),
-    session:JSON.stringify(sessionStorage).includes('browser-secret'),
-    storage:JSON.stringify(stored).includes('browser-secret'),
+    dom:containsCredential(document.body.outerHTML),
+    local:containsCredential(JSON.stringify(localStorage)),
+    session:containsCredential(JSON.stringify(sessionStorage)),
+    storage:containsCredential(JSON.stringify(stored)),
     sessionData:stored.dewuSession
    }
-  });
+  },{phone,code});
   assert.equal(leak.dom,false);
   assert.equal(leak.local,false);
   assert.equal(leak.session,false);
-  assert.equal(leak.storage,false,'password must not be stored');
+  assert.equal(leak.storage,false,'phone and SMS code must not be stored');
   assert.equal(leak.sessionData.token,'token-1');
-  const startReq=appRequests.find(request=>request.url.endsWith('/captcha/app_call'));
-  assert.ok(startReq);
+  assert.deepEqual(appRequests.map(({method,path})=>[method,path.split('/').at(-1)]),[
+   ['POST','sendCaptcha'],
+   ['POST','unionLogin'],
+   ['POST','app_call'],
+   ['POST','app_verify'],
+   ['POST','unionLogin'],
+   ['POST','agg']
+  ]);
+  assert.equal(JSON.parse(appRequests[1].body).type,'code');
+  assert.equal(JSON.parse(appRequests[4].body).type,'code');
+  const startReq=appRequests[2];
   const startBody=JSON.parse(startReq.body);
   assert.deepEqual(Object.keys(startBody),['data']);
   assert.doesNotMatch(startBody.data,/session-42/);
   assert.equal(startReq.headers.bcv,'1.3.6.261202');
-  const loginReq=appRequests.find(request=>request.url.endsWith('/unionLogin'));
-  assert.ok(loginReq.body.includes('newSign'));
   assert.deepEqual(pageErrors,[]);
   assert.deepEqual(errors,[],'extension page must not log errors');
-  console.log('PASS: packaged Chromium Dewu popup -> login -> lazy captcha iframe bridge -> verify -> orders');
+  console.log('PASS: packaged Chromium Dewu popup -> SMS login -> lazy captcha iframe bridge -> verify -> orders');
   console.log('captchaRouteHits='+captchaRouteHits+' loginCalls='+loginCalls+
    ' cards='+await page.locator('#dewu-order-list .dewu-order').count()+' errors='+errors.length);
  }finally{await ctx.close()}

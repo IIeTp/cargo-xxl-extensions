@@ -16,7 +16,7 @@ const firstOrder={
 };
 const detail={extraInfoList:[{name:'Цвет',value:'Синий'}],feeInfo:{payAmount:1599},orderStatusTimelineInfo:[{status:'Отправлен'}]};
 const trace={logisticInfo:{waybillNo:'DW-TRACK'},segments:[{name:'Сортировочный центр'}]};
-function mount(api){
+function mount(api,globals={}){
  const {document,window:domWindow}=parseHTML(source('dewu.html'));
  const frame=document.getElementById('dewu-captcha-frame');
  const posted=[];
@@ -29,12 +29,21 @@ function mount(api){
   removeEventListener(){},
   postMessage(){}
  };
- Object.defineProperty(win,'localStorage',{get(){throw Error('localStorage must not be used')}});
- Object.defineProperty(win,'sessionStorage',{get(){throw Error('sessionStorage must not be used')}});
- vm.runInNewContext(source('dewu.js'),{document,window:win,setTimeout,clearTimeout});
+ const storageAccesses=[];
+ for(const name of ['localStorage','sessionStorage']){
+  Object.defineProperty(win,name,{get(){storageAccesses.push(name);throw Error(name+' must not be used')}});
+ }
+ vm.runInNewContext(source('dewu.js'),{document,window:win,setTimeout,clearTimeout,...globals});
  const get=id=>document.getElementById('dewu-'+id);
  get.posted=posted;
  get.frame=frame;
+ get.assertPrivate=secrets=>{
+  assert.deepEqual(storageAccesses,[]);
+  for(const secret of secrets){
+   assert.equal(document.body.outerHTML.includes(secret),false,'credentials must not remain in the DOM');
+   assert.equal(JSON.stringify(posted).includes(secret),false,'credentials must not be sent to the captcha frame');
+  }
+ };
  get.fireFrameLoad=()=>frame.dispatchEvent(new domWindow.Event('load'));
  get.receive=(data,options={})=>{
   if(!listener)throw Error('message listener not registered');
@@ -51,16 +60,71 @@ const hostMessages=get=>get.posted.filter(entry=>entry.message.source==='cargo-d
 const jsonData=entry=>JSON.parse(entry.message.data);
 const settle=async()=>{await tick();await tick()};
 
+// Sending an SMS needs only a valid phone, and a successful send starts a timed cooldown.
+{
+ const sends=[],logins=[];
+ let now=1000,nextTick;
+ const get=mount({
+  session:async()=>null,
+  sendCaptcha:async credentials=>{
+   sends.push({...credentials});
+   if(sends.length===1)throw Error('SMS failed for '+credentials.phone)
+  },
+  loginWithCode:async credentials=>{logins.push(credentials)}
+ },{Date:{now:()=>now},setTimeout(fn){nextTick=fn}});
+ const advance=ms=>{now+=ms;const fn=nextTick;nextTick=null;fn()};
+ await tick();
+ const send=get('send-code');
+ assert.equal(send.textContent,'Получить код');
+ get('phone').value='ABC';
+ await send.onclick();
+ assert.match(get('login-error').textContent,/Введите номер телефона/);
+ assert.deepEqual(sends,[]);
+ get('country').value='+1';get('phone').value='(202) 555-0142';
+ get('code').value='oops';
+ await get('form').onsubmit(submitEvent);
+ assert.match(get('login-error').textContent,/Введите код из SMS/);
+ assert.deepEqual(logins,[]);
+ get('code').value='';
+
+ await send.onclick();
+ assert.match(get('login-error').textContent,/Не удалось отправить код/);
+ assert.doesNotMatch(get('login-error').textContent,/2025550142/);
+ assert.equal(send.disabled,false,'failed sends must not start a cooldown');
+ await send.onclick();
+ const recipient={phone:'2025550142',countryCode:'1'};
+ assert.deepEqual(sends,[recipient,recipient]);
+ assert.equal(get('login-status').textContent,'Код отправлен');
+ assert.equal(get('login-error').textContent,'');
+ assert.equal(get('fields').disabled,false,'the form must accept the SMS code during the cooldown');
+ assert.equal(get.frame.hasAttribute('src'),false,'sending a code must not load captcha');
+ assert.equal(send.disabled,true);
+ assert.match(send.textContent,/60 с/);
+ await send.onclick();
+ assert.equal(sends.length,2);
+ advance(1000);
+ assert.match(send.textContent,/59 с/);
+ advance(58999);
+ assert.equal(send.disabled,true);
+ assert.match(send.textContent,/1 с/);
+ advance(1);
+ assert.equal(send.disabled,false);
+ assert.equal(send.textContent,'Отправить повторно');
+ await send.onclick();
+ assert.deepEqual(sends,[recipient,recipient,recipient]);
+ assert.match(send.textContent,/60 с/);
+}
+
 // Login, errors, orders, details, tracking, pagination and logout.
 {
  const logins=[],orders=[];
  let loggedOut=0,settleOrders;
  const api={
   session:async()=>null,
-  login:async credentials=>{
+  loginWithCode:async credentials=>{
    logins.push({...credentials});
-   if(credentials.password==='invalid-fixture')throw Error('invalid-fixture');
-   if(credentials.password==='needs-check')throw Object.assign(Error('Verification required'),{captcha:{sessionId:'session-check',type:2}})
+   if(credentials.code==='111111')throw Error('Invalid code: '+credentials.code);
+   if(credentials.code==='222222')throw Object.assign(Error('Verification required'),{captcha:{sessionId:'session-check',type:2}})
   },
   fetchOrders:async cursor=>{
    orders.push({...cursor});
@@ -74,21 +138,20 @@ const settle=async()=>{await tick();await tick()};
  };
  const get=mount(api);
  await tick();
- const signIn=async password=>{
-  get('phone').value='123456789';get('password').value=password;
+ const signIn=async code=>{
+  get('phone').value='2025550142';get('code').value=code;
   await get('form').onsubmit(submitEvent);
-  assert.equal(get('password').value,'');
+  assert.equal(get('code').value,'');
  };
  assert.equal(get('country').value,'86');
- assert.equal(get('password').type,'password');
  assert.equal(get('captcha').hidden,true);
  assert.equal(get('captcha-frame').hasAttribute('src'),false);
- await signIn('invalid-fixture');
+ await signIn('111111');
  assert.match(get('login-error').textContent,/Не удалось войти/);
- assert.doesNotMatch(get('login').textContent,/invalid-fixture/);
+ assert.doesNotMatch(get('login').textContent,/111111/);
  // A missing captcha module must still present the panel and iframe, never
  // an "application only" placeholder message.
- await signIn('needs-check');
+ await signIn('222222');
  assert.equal(get('captcha').hidden,false);
  assert.equal(get('captcha-frame').getAttribute('src'),CAPTCHA_URL);
  assert.equal(get('orders').hidden,true);
@@ -99,8 +162,10 @@ const settle=async()=>{await tick();await tick()};
  await get('captcha-close').onclick();
  assert.equal(get('captcha').hidden,true);
  assert.equal(get('fields').disabled,false);
- await signIn('test-password');
- assert.deepEqual(logins.at(-1),{phone:'123456789',password:'test-password',countryCode:'86'});
+ await signIn('378195');
+ assert.deepEqual(logins.at(-1),{phone:'2025550142',code:'378195',countryCode:'86'});
+ assert.equal(get('phone').value,'');
+ get.assertPrivate(['2025550142','378195']);
  assert.equal(get('login').hidden,true);
  assert.equal(get('orders').hidden,false);
  assert.equal(get('logout').hidden,false);
@@ -149,6 +214,7 @@ const settle=async()=>{await tick();await tick()};
  await tick();
  assert.equal(restored('login').hidden,true);
  assert.match(restored('order-status').textContent,/Заказов пока нет/);
+ restored.assertPrivate(['test-token']);
  const unavailable=mount(undefined);
  assert.ok(unavailable('fields').hasAttribute('disabled'));
  assert.match(unavailable('login-error').textContent,/недоступен/);
@@ -163,8 +229,8 @@ const settle=async()=>{await tick();await tick()};
   const verifyChallenge={code:1,isAly:1};
   const api={
   session:async()=>null,
-  login:async credentials=>{
-   calls.push(['login',{...credentials}]);
+  loginWithCode:async credentials=>{
+   calls.push(['loginWithCode',{...credentials}]);
    loginAttempts++;
    if(loginAttempts===1)throw Object.assign(Error('需要验证'),{captcha:{sessionId:'session-42',type:2},raw:{status:485,msg:'需要验证'}});
    return {user:{userId:'u1'},token:'test-token',raw:{status:200,data:{loginInfo:{loginToken:'test-token'}}}}
@@ -197,10 +263,11 @@ const settle=async()=>{await tick();await tick()};
  };
  const get=mount(api);
  await tick();
- get('phone').value='13800000000';get('password').value='captcha-secret';
+ get('country').value='1';get('phone').value='2025550143';get('code').value='083729';
  const pending=get('form').onsubmit(submitEvent);
  await settle();
- assert.equal(get('password').value,'');
+ assert.equal(get('phone').value,'');
+ assert.equal(get('code').value,'');
  assert.equal(get('captcha').hidden,false);
  assert.equal(get('captcha-frame').getAttribute('src'),CAPTCHA_URL);
  assert.equal(get('captcha-status').textContent,'Загружаем проверку…');
@@ -209,7 +276,7 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(get('fields').disabled,true);
  assert.equal(get('login-error').textContent,'');
  assert.equal(get('captcha-error').textContent,'');
- assert.deepEqual(calls[0],['login',{phone:'13800000000',password:'captcha-secret',countryCode:'86'}]);
+ assert.deepEqual(calls[0],['loginWithCode',{phone:'2025550143',code:'083729',countryCode:'1'}]);
  assert.equal(calls.length,1,'captchaStart must wait for the iframe load event');
  assert.equal(hostMessages(get).length,0,'openCaptcha must wait for the iframe load event');
  get.fireFrameLoad();
@@ -228,8 +295,7 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(typeof openedRaw.data,'string','captcha data must be a JSON string for the captcha page');
  assert.deepEqual(JSON.parse(openedRaw.data),startChallenge);
  assert.doesNotMatch(opened.message.data,/ENCODED_RAW_START/,'openCaptcha must use decrypted result.data, not raw');
- assert.doesNotMatch(JSON.stringify(get.posted),/captcha-secret|13800000000/);
- assert.doesNotMatch(get('login').textContent,/captcha-secret/);
+ get.assertPrivate(['2025550143','083729']);
 
  // Wrong sender/origin and telemetry methods never reach the API.
  get.receive({source:'cargo-dewu-captcha',method:'vc',arg:'hijack'},{source:{}});
@@ -293,26 +359,25 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(get('orders').hidden,false);
  assert.equal(get('logout').hidden,false);
  assert.equal(loginAttempts,2);
- const loginCalls=calls.filter(call=>call[0]==='login');
- assert.deepEqual(loginCalls[1][1],{phone:'13800000000',password:'captcha-secret',countryCode:'86'});
+ assert.deepEqual(calls.at(-2),calls[0],'retry must reuse the pending credentials');
  assert.match(get('order-list').textContent,/DW-0001/);
- assert.doesNotMatch(JSON.stringify(get.posted),/captcha-secret|13800000000/);
- assert.doesNotMatch(get.frame.textContent,/captcha-secret/);
+ get.assertPrivate(['2025550143','083729','test-token']);
 }
 
 // Closing the captcha clears pending credentials; start failure shows a panel error and allows retry.
 {
- let loginAttempts=0,verifyCalls=0;
+ let loginAttempts=0,verifyCalls=0,finishVerify;
+ const verified={data:{code:1,msg:'ok',lang:'zh',data:{code:1,isAly:1}},raw:{code:1,msg:'ok',data:''}};
  const api={
   session:async()=>null,
-  login:async()=>{loginAttempts++;throw Object.assign(Error('需要验证'),{captcha:{sessionId:'session-close',type:2}})},
+  loginWithCode:async()=>{loginAttempts++;throw Object.assign(Error('需要验证'),{captcha:{sessionId:'session-close',type:2}})},
   captchaStart:async()=>({
    data:{code:1,msg:'ok',lang:'zh',data:{bgImage:'data:image/png;base64,AAAA',sw:'1'}},
    raw:{code:1,msg:'ok',data:{bgImage:'ENCODED_RAW',sw:'1'}}
   }),
   captchaVerify:async()=>{
    verifyCalls++;
-   return {data:{code:1,msg:'ok',lang:'zh',data:{code:1,isAly:1}},raw:{code:1,msg:'ok',data:''}}
+   return new Promise(resolve=>{finishVerify=resolve})
   },
   captchaRefresh:async()=>({
    data:{code:1,msg:'ok',lang:'zh',data:{bgImage:'data:image/png;base64,AAAA',sw:'1'}},
@@ -321,7 +386,7 @@ const settle=async()=>{await tick();await tick()};
  };
  const get=mount(api);
  await tick();
- get('phone').value='13800000001';get('password').value='close-secret';
+ get('phone').value='2025550144';get('code').value='314672';
  const pending=get('form').onsubmit(submitEvent);
  await settle();
  assert.equal(get('captcha').hidden,false);
@@ -331,7 +396,9 @@ const settle=async()=>{await tick();await tick()};
  await pending;
  await settle();
  assert.equal(hostMessages(get).length,1);
+ get.receive({source:'cargo-dewu-captcha',method:'vc',arg:'answer'});
  get.receive({source:'cargo-dewu-captcha',method:'c',arg:''});
+ finishVerify(verified);
  await settle();
  assert.equal(get('captcha').hidden,true);
  assert.equal(get('fields').disabled,false);
@@ -339,11 +406,13 @@ const settle=async()=>{await tick();await tick()};
  // Stray callbacks after closing must not authenticate with abandoned credentials.
  get.receive({source:'cargo-dewu-captcha',method:'vc',arg:'late'});
  await settle();
- assert.equal(verifyCalls,0);
+ assert.equal(verifyCalls,1);
+ assert.equal(hostMessages(get).length,1,'an in-flight verification must not complete after cancellation');
  assert.equal(loginAttempts,1);
  assert.equal(get('orders').hidden,true);
+ get.assertPrivate(['2025550144','314672']);
  // Re-showing the panel reuses the already-loaded iframe without another load event.
- get('password').value='close-secret-2';
+ get('phone').value='2025550144';get('code').value='491563';
  await get('form').onsubmit(submitEvent);
  await settle();
  assert.equal(loginAttempts,2);
@@ -353,11 +422,11 @@ const settle=async()=>{await tick();await tick()};
 
  const failing=mount({
   session:async()=>null,
-  login:async()=>{throw Object.assign(Error('需要验证'),{captcha:{sessionId:'session-fail',type:2}})},
+  loginWithCode:async()=>{throw Object.assign(Error('需要验证'),{captcha:{sessionId:'session-fail',type:2}})},
   captchaStart:async()=>{throw Object.assign(Error('start failed'),{code:1003,msg:'start failed',raw:{code:1003,msg:'start failed',data:''}})}
  });
  await tick();
- failing('phone').value='13800000002';failing('password').value='fail-secret';
+ failing('phone').value='2025550145';failing('code').value='294108';
  const failingPending=failing('form').onsubmit(submitEvent);
  await settle();
  assert.equal(failing('captcha').hidden,false);
@@ -370,7 +439,7 @@ const settle=async()=>{await tick();await tick()};
  assert.equal(failing('captcha-status').textContent,'');
  assert.equal(failing('captcha-error').textContent,'start failed');
  assert.equal(failing('login-error').textContent,'');
- assert.doesNotMatch(failing('login').textContent,/fail-secret/);
+ failing.assertPrivate(['2025550145','294108']);
  assert.equal(failing('fields').disabled,true);
  await failing('captcha-close').onclick();
  assert.equal(failing('captcha').hidden,true);
@@ -523,6 +592,13 @@ const settle=async()=>{await tick();await tick()};
  const scripts=[...page.querySelectorAll('script')].map(script=>script.getAttribute('src'));
  assert.ok(scripts.indexOf('dewu-core.js')>=0);
  assert.ok(scripts.indexOf('dewu-core.js')<scripts.indexOf('dewu.js'));
+ const form=page.getElementById('dewu-form');
+ assert.equal(form.querySelector('input[type="password"], #dewu-password'),null);
+ assert.doesNotMatch(form.textContent,/пароль|password/i);
+ assert.equal(form.querySelector('#dewu-phone').type,'tel');
+ assert.equal(form.querySelector('#dewu-code').getAttribute('autocomplete'),'one-time-code');
+ assert.equal(form.querySelector('#dewu-code').getAttribute('inputmode'),'numeric');
+ assert.equal(form.querySelector('#dewu-send-code').type,'button');
  const panel=page.getElementById('dewu-captcha');
  assert.ok(panel.hasAttribute('hidden'));
  assert.equal(page.getElementById('dewu-captcha-frame').hasAttribute('src'),false);

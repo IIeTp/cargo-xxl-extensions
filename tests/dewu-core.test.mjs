@@ -8,9 +8,16 @@ import { fileURLToPath } from 'node:url';
 const coreSource = fs.readFileSync(fileURLToPath(new URL('../firefox/dewu-core.js', import.meta.url)), 'utf8');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function makeResponse(status, payload, ok = status >= 200 && status < 300) {
+function makeResponse(status, payload, ok = status >= 200 && status < 300, headers = {}) {
   const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
-  const response = { status, ok, text: async () => text };
+  const normalized = {};
+  for (const [key, value] of Object.entries(headers)) normalized[key.toLowerCase()] = value;
+  const response = {
+    status,
+    ok,
+    headers: { get: (name) => (Object.prototype.hasOwnProperty.call(normalized, String(name).toLowerCase()) ? normalized[String(name).toLowerCase()] : null) },
+    text: async () => text,
+  };
   response.__body = text;
   return response;
 }
@@ -108,11 +115,15 @@ test('login encrypts phone, signs body, persists session and builds headers', as
   assert.equal(body.newSign, expectedNewSign(body, '', '3f6d7a2c9b8e4f10a1b2c3d4e5f60718'));
   assert.equal(captured.options.headers.timestamp, body.timestamp);
 
-  // Password ciphertext must decrypt to the phone padded with PKCS#7-compatible blocks.
-  const rawCipher = Buffer.from(body.userName.slice(0, -2), 'base64');
+  // Password ciphertext is lowercase hex + _1 of the manually padded phone (no auto padding).
+  assert.match(body.userName, /^[0-9a-f]+_1$/);
+  const rawCipher = Buffer.from(body.userName.slice(0, -2), 'hex');
   assert.equal(rawCipher.length, 16);
-  const decrypted = aesDecryptNode(rawCipher, Buffer.from('mobile0123456789', 'ascii'));
-  assert.equal(decrypted.toString('utf8'), '13800138000');
+  const decipher = crypto.createDecipheriv('aes-128-ecb', Buffer.from('mobile0123456789', 'ascii'), null);
+  decipher.setAutoPadding(false);
+  const decrypted = Buffer.concat([decipher.update(rawCipher), decipher.final()]);
+  assert.equal(decrypted.subarray(0, 11).toString('utf8'), '13800138000');
+  for (let i = 11; i < 16; i++) assert.equal(decrypted[i], 5);
 
   assert.equal(await api.session().then((s) => s.token), 'token-123');
   assert.equal(plain(store.get('dewuSession')).token, 'token-123');
@@ -305,6 +316,168 @@ test('captcha start decrypts bgImage, serialize AES payload, verify computes cps
   assert.equal(refreshPlain.lang, 'en');
   assert.equal(refreshPlain.sld, 'refreshed-scroll');
   assert.equal(refreshed.data.data.bgImage, plainImage);
+});
+
+test('sanwa crypto matches synthetic fixtures and roundtrips', async () => {
+  const { api } = loadCore(async () => { throw new Error('offline'); });
+  const sw = api.sanwa;
+  const state = '11111111-2222-4333-8444-555555555555';
+  const key16 = Uint8Array.from({ length: 16 }, (_, i) => i);
+  const encrypted = sw.achillesEncrypt('hello synthetic', { state36: state, key16, block16: false });
+  assert.equal(encrypted.state36, state);
+  assert.equal(encrypted.metaText, 'param\x1f' + state + '\x1eversion\x1f1\x1eplatform\x1fandroid\x1eec\x1f1');
+  assert.equal(encrypted.meta64, 'cGFyYW0fMTExMTExMTEtMjIyMi00MzMzLTg0NDQtNTU1NTU1NTU1NTU1HnZlcnNpb24fMR5wbGF0Zm9ybR9hbmRyb2lkHmVjHzE=');
+  assert.equal(encrypted.hash, '1F831A9B2F3D1CF7644F34F0A4F1F8E4');
+  assert.equal(
+    Buffer.from(encrypted.bytes).toString('hex'),
+    '31463833314139423246334431434637363434463334463041344631463845342e63474679595730664d5445784d5445784d5445744d6a49794d6930304d7a4d7a4c5467304e4451744e5455314e5455314e5455314e545531486e5a6c636e4e70623234664d523577624746305a6d397962523968626d527962326c6b486d566a487a453d2e9ebdb444943d31c46e756a66706c6506000102030405060708090a0b0c0d0e0f'
+  );
+  const decrypted = sw.achillesDecrypt(encrypted.bytes, { mode: 'trailer' });
+  assert.equal(decrypted.text, 'hello synthetic');
+  assert.equal(decrypted.state36, state);
+  assert.deepEqual(Array.from(decrypted.key16), Array.from(key16));
+  const tampered = Buffer.from(encrypted.bytes);
+  tampered[0] = tampered[0] === 0x30 ? 0x31 : 0x30;
+  assert.throws(() => sw.achillesDecrypt(new Uint8Array(tampered), { mode: 'trailer' }), /hash mismatch/);
+
+  const response = sw.encodeResponse('{"ok":true}', { state36: state });
+  assert.equal(response.data, '34EWiEciwdnVa7PycXhi8qEIwuP4A7Y63bOV3hJD4HAfsWqdCGr2Du3n_6ogxHMIXQ==');
+  assert.equal(Buffer.from(response.bytes).toString('hex'), 'df8116884722c1d9d56bb3f2717862f2a108c2e3f803b63addb395de1243e0701fb16a9d086af60eede7ffaa20c473085d');
+  const plainResponse = sw.heraclesDecrypt(response.bytes);
+  assert.equal(plainResponse.text, '{"ok":true}');
+  assert.equal(plainResponse.state36, state);
+  assert.throws(() => sw.heraclesDecrypt(new Uint8Array([0, 1, 2])), /invalid Sanwa response/);
+  const wrongMarker = Buffer.from(response.bytes);
+  wrongMarker[32] = 0x1e;
+  assert.throws(() => sw.heraclesDecrypt(new Uint8Array(wrongMarker)), /invalid Sanwa response/);
+
+  const ivEncrypted = sw.achillesEncrypt('iv key path', { state36: state, key16: null, block16: false });
+  assert.equal(sw.achillesDecrypt(ivEncrypted.bytes, { mode: 'iv' }).text, 'iv key path');
+
+  const phoneCipher = sw.encryptPhone('00000000000');
+  assert.match(phoneCipher, /^[0-9a-f]+_1$/);
+  assert.equal(phoneCipher.length, 34);
+});
+
+test('sendCaptcha signs the achilles form and posts with sks header', async () => {
+  let captured;
+  const { api } = loadCore(async (url, options) => {
+    captured = { url, options };
+    return makeResponse(200, { code: 200, data: 'opaque-response', status: 200 });
+  });
+  const result = await api.sendCaptcha({ phone: '00000000000', countryCode: 86 });
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 200);
+  assert.equal(result.raw.code, 200);
+  assert.equal(captured.options.method, 'POST');
+  assert.equal(captured.options.headers.sks, '1,adwx');
+  assert.equal(captured.options.headers['Content-Type'], 'application/x-www-form-urlencoded; charset=utf-8');
+  const url = new URL(captured.url);
+  assert.equal(url.origin + url.pathname, 'https://app.dewu.com/api/v1/app/user/ice/user/sendCaptcha');
+  assert.deepEqual([...url.searchParams.keys()], ['newSign']);
+  const newSign = url.searchParams.get('newSign');
+  assert.match(newSign, /^[0-9a-f]{32}$/);
+
+  const ts = captured.options.headers.timestamp;
+  const paddedPhone = Buffer.concat([Buffer.from('00000000000', 'ascii'), Buffer.from([5, 5, 5, 5, 5])]);
+  const mobile = aesEncryptNode(paddedPhone, Buffer.from('mobile0123456789', 'ascii'), false).toString('hex') + '_1';
+  const uuid = '3f6d7a2c9b8e4f10a1b2c3d4e5f60718';
+  const newSignMap = {
+    msgType: '0', typeId: '1', riskTypeId: '1', mobile, countryCode: '86', cipherParam: 'mobile',
+    uuid, platform: 'android', v: '6.7.0', loginToken: '', timestamp: String(ts),
+  };
+  assert.equal(newSign, expectedNewSign(newSignMap, '', uuid));
+
+  const signMap = {
+    typeId: '1', riskTypeId: '1', mobile, countryCode: '86', cipherParam: 'mobile',
+    uuid, platform: 'android', v: '6.7.0', loginToken: '',
+  };
+  const signSource = Object.keys(signMap).sort().map((key) => key + signMap[key]).join('') + '3542e676b4c80983f6131cdfe577ac9b';
+  const expectedSign = md5HexNode(Buffer.from(signSource, 'utf8'));
+
+  const body = captured.options.body;
+  assert.ok(body.startsWith('data='));
+  const encoded = body.slice(5);
+  assert.match(encoded, /^[A-Za-z0-9_-]+=*$/);
+  const envelope = Buffer.from(encoded, 'base64url');
+  const parsedEnvelope = api.sanwa.achillesDecrypt(new Uint8Array(envelope), { mode: 'trailer' });
+  const expectedForm = 'msgType=0&typeId=1&riskTypeId=1&mobile=' + mobile +
+    '&countryCode=86&cipherParam=mobile&sign=' + expectedSign;
+  assert.equal(parsedEnvelope.text, expectedForm);
+  assert.equal(parsedEnvelope.metaText, 'param\x1f' + parsedEnvelope.state36 + '\x1eversion\x1f1\x1eplatform\x1fandroid\x1eec\x1f1');
+  const key32 = Buffer.from(Array.from(api.sanwa.deriveKey32(parsedEnvelope.state36)));
+  const hash = crypto.createHash('md5').update(Buffer.concat([parsedEnvelope.cipherblob, key32])).digest('hex').toUpperCase();
+  assert.equal(envelope.subarray(0, 32).toString('ascii'), hash);
+});
+
+test('sendCaptcha throws structured errors on non-200', async () => {
+  const { api } = loadCore(async () => makeResponse(400, { code: 400, msg: 'bad sign', status: 400 }, false));
+  await assert.rejects(api.sendCaptcha({ phone: '00000000000', countryCode: 86 }), (error) => {
+    assert.equal(error.status, 400);
+    assert.equal(error.code, 400);
+    assert.equal(error.msg, 'bad sign');
+    assert.equal(error.raw.code, 400);
+    return true;
+  });
+});
+
+test('loginWithCode signs code login and parses 485 captcha error', async () => {
+  let captured;
+  const { api } = loadCore(async (url, options) => {
+    captured = { url, options };
+    return makeResponse(485, {
+      code: 485,
+      msg: '请校验验证码',
+      data: { resultCode: 485, sessionId: 'synthetic-session', type: 2 },
+      status: 485,
+    }, false);
+  });
+  await assert.rejects(api.loginWithCode({ phone: '00000000000', code: '000000', countryCode: 86 }), (error) => {
+    assert.equal(error.status, 485);
+    assert.equal(error.code, 485);
+    assert.equal(error.msg, '请校验验证码');
+    assert.deepEqual(plain(error.captcha), { sessionId: 'synthetic-session', type: 2 });
+    assert.equal(error.raw.status, 485);
+    return true;
+  });
+  assert.equal(captured.url, 'https://app.dewu.com/api/v1/app/user_core/users/unionLogin');
+  assert.equal(captured.options.method, 'POST');
+  const body = JSON.parse(captured.options.body);
+  assert.equal(body.code, '000000');
+  assert.equal(body.type, 'code');
+  assert.equal(body.countryCode, 86);
+  assert.equal(body.cipherParam, 'userName');
+  assert.match(body.userName, /^[0-9a-f]+_1$/);
+  assert.equal(body.newSign, expectedNewSign(body, '', '3f6d7a2c9b8e4f10a1b2c3d4e5f60718'));
+});
+
+test('loginWithCode decrypts Sanwa response and persists session', async () => {
+  const { api, store } = loadCore(async () => {
+    const payload = {
+      domain: 'user-interfaces',
+      code: 200,
+      msg: 'success',
+      status: 200,
+      data: {
+        userInfo: { userId: 42, userName: 'tester' },
+        loginInfo: { loginToken: 'synthetic-token' },
+        next: 0,
+        isRegister: 0,
+        hitGray: false,
+      },
+    };
+    const encoded = api.sanwa.encodeResponse(JSON.stringify(payload), { state36: '11111111-2222-4333-8444-555555555555' });
+    return makeResponse(200, { code: 200, status: 200, data: encoded.data }, true, { sks: '1,0,0' });
+  });
+  const result = await api.loginWithCode({ phone: '00000000000', code: '123456', countryCode: 86 });
+  assert.equal(result.token, 'synthetic-token');
+  assert.equal(result.user.userId, 42);
+  assert.equal(result.user.userName, 'tester');
+  assert.equal(result.raw.msg, 'success');
+  assert.equal(result.raw.status, 200);
+  assert.equal(typeof result.rawWire.data, 'string');
+  assert.equal(await api.session().then((s) => s.token), 'synthetic-token');
+  assert.equal(store.get('dewuSession').token, 'synthetic-token');
 });
 
 test('captcha failure, network failure and logout behave', async () => {
