@@ -337,7 +337,7 @@ async function compare(engine,folder){
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',r=>r.abort());
   await p.route('https://img.pddpic.com/**',r=>r.fulfill(photoResponse(200,200)));
-  const {scripts,...data}=page(folder,180);
+  const {scripts,...data}=page(folder,180,false,{photos:true});
   await p.evaluate(fixture,data);
   await p.evaluate(()=>{
    const statuses=document.querySelectorAll('article [data-test="订单状态"]');

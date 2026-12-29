@@ -40,7 +40,14 @@
    inbox.addEventListener('cargo-xxl-saved',()=>{
     ext.runtime.sendMessage({type:'saved',packet:match[1],space:space()}).catch(()=>{})
    },{once:true});
-   inbox.value=JSON.stringify(file?rows:{format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
+   const text=JSON.stringify(file?rows:{format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
+   // A string can cross the isolated world without becoming textarea
+   // content. Acknowledgment covers receipt only. Saving is still explicit.
+   if(inbox.dataset.transfer==='event'&&typeof CustomEvent==='function'){
+    const sent=new CustomEvent('cargo-xxl-import',{detail:text,cancelable:true});
+    if(!inbox.dispatchEvent(sent))return
+   }
+   inbox.value=text;
    inbox.dispatchEvent(new Event('input'));
    return
   }

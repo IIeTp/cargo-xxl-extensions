@@ -20,6 +20,54 @@ const data=read.list(html(list).document);
 assert.equal(data.length,4);
 assert.equal(data[0].item.cny,608);
 assert.equal(data[0].item.path,'goods/a1.jpg');
+{
+ // A nested list's outer status may come before both cards. Each card
+ // must still use its own first status, including after a synchronous edit.
+ const card=listCard(1).replace('交易成功</p>','交易成功</p><p data-test="订单状态">退款成功</p>');
+ const doc=html('<section><p data-test="订单状态">交易已取消</p>'+card+listCard(2,'待发货')+'</section>').document;
+ const proto=doc.defaultView.Element.prototype,query=proto.querySelector;
+ let visits=0;
+ proto.querySelector=function(selector){
+  if(selector==='[data-test="订单状态"]')visits++;
+  return query.call(this,selector)
+ };
+ try{
+  const first=read.list(doc);
+  assert.equal(first.length,2);
+  assert.equal(first[0].item.status,'交易成功');
+  assert.equal(first[1].item.status,'待发货');
+  const lookups=visits;
+  assert.ok(lookups>0);
+  assert.equal(read.list(doc)[0].item.status,'交易成功');
+  assert.equal(visits,lookups,'an unchanged tree needs no additional selector searches');
+  const second=doc.querySelector('[data="2"]'),updated=second.cloneNode(true);
+  updated.querySelector('[data-test="订单状态"]').textContent='已签收';
+  second.replaceWith(updated);
+  await Promise.resolve();
+  assert.deepEqual(Array.from(read.list(doc),x=>x.item.status),['交易成功','已签收']);
+  // linkedom reports document as the mutation target. The browser test
+  // checks how many fields the real parent permits us to reuse.
+  const firstCard=doc.querySelector('[data="1"]');
+  firstCard.before(updated);
+  assert.deepEqual(Array.from(read.list(doc),x=>x.item.status),['已签收','交易成功']);
+  updated.remove();
+  updated.querySelector('[data-test="订单状态"]').replaceWith(second.querySelector('[data-test="订单状态"]'));
+  firstCard.after(updated);
+  assert.deepEqual(Array.from(read.list(doc),x=>x.item.status),['交易成功','待发货']);
+  const reordered=visits;
+  const status=doc.querySelectorAll('[data-test="订单状态"]')[1];
+  status.firstChild.data='待收货';
+  assert.equal(read.list(doc)[0].item.status,'待收货');
+  status.remove();
+  assert.equal(read.list(doc)[0].item.status,'退款成功');
+  assert.ok(visits>reordered);
+  doc.querySelector('[data-test="商品名称"]').removeAttribute('data-test');
+  assert.equal(read.list(doc).length,1);
+  const img=doc.querySelectorAll('img')[1];
+  img.setAttribute('src','https://img.pddpic.com/goods/new.jpg');
+  assert.equal(read.list(doc)[0].item.path,'goods/new.jpg')
+ }finally{proto.querySelector=query}
+}
 for(const [src,expected] of [
  ['https://img.pddpic.com/ok/one-2.q.png?resize=48#hash','ok/one-2.q.png'],
  ['//img.pddpic.com/ok/photo.jpg','ok/photo.jpg'],
@@ -73,7 +121,7 @@ function snake(o){
 }
 function pageSource(page,orders=[]){
  const {document,window}=page;
- const events=[];
+ const events=[],encoded=[];
  class XHR extends window.EventTarget{
   open(method,url){this.responseURL=new URL(url,ordersUrl).href}
   send(data,type='json'){
@@ -89,9 +137,15 @@ function pageSource(page,orders=[]){
  }};
  const location=new URL(ordersUrl);
  document.addEventListener('cargo-xxl-list',e=>events.push(e.detail));
- vm.runInNewContext(source('orders-page'),{window:main,document,URL,location,CustomEvent:window.CustomEvent});
- const reader=vm.runInNewContext(source('extract')+'\nCargoPdd',{URL,Event:window.Event});
- return {events,read:()=>reader.list(document),watch:()=>reader.watch(document,new Map()),clones:()=>clones,
+ const json={parse:JSON.parse,stringify(value){
+  if(Array.isArray(value))encoded.push(value.length);
+  return JSON.stringify(value)
+ }};
+ vm.runInNewContext(source('orders-page'),{window:main,document,URL,location,CustomEvent:window.CustomEvent,JSON:json});
+ let decoded=0;
+ const reader=vm.runInNewContext(source('extract')+'\nCargoPdd',{URL,Event:window.Event,
+  JSON:{stringify:JSON.stringify,parse:value=>{decoded++;return JSON.parse(value)}}});
+ return {events,encoded,decoded:()=>decoded,read:()=>reader.list(document),watch:()=>reader.watch(document,new Map()),clones:()=>clones,
   xhr(data,type='json',path=pathList){const x=new main.XMLHttpRequest();x.open('POST',path);x.send({orders:data},type)},
   async fetch(data,path=pathList){
    payload=data;
@@ -232,6 +286,59 @@ assert.equal(copies.read().map(c=>c.ready.tracking).join(','),[first.trackingNum
  assert.equal(model.read()[0].ready.tracking,changed.trackingNumber);
  assert.equal(JSON.parse(model.events.at(-1)).length,3,'manual read uses the complete list')
 }
+// Every manual read sends all projected fields. Only modified batches need
+// to be encoded again, independent of the scrolling reader's offset.
+{
+ const rows=Array.from({length:260},(_,i)=>structured(i+1));
+ const model=pageSource(html(listCard(129)),rows);
+ assert.equal(model.read()[0].ready.id,rows[128].orderSn);
+ const firstRead=model.events.slice();
+ assert.deepEqual(model.encoded,[128,128,4]);
+ model.read();
+ assert.deepEqual(model.events.slice(3),firstRead);
+ assert.deepEqual(model.encoded,[128,128,4]);
+ assert.equal(model.decoded(),3,'identical full reads reuse the validated structured index');
+ const watch=model.watch();
+ watch.read();
+ rows.push(structured(261));
+ assert.equal(watch.read().dates.size,261);
+ assert.deepEqual(JSON.parse(model.events.at(-1)).map(r=>r.id),[rows[260].orderSn]);
+ watch.close();
+ model.read();
+ assert.deepEqual(model.encoded,[128,128,4,1,5]);
+ model.xhr([structured(129,{trackingNumber:'CHANGED00001'})]);
+ assert.equal(model.read()[0].ready.tracking,'CHANGED00001');
+ assert.deepEqual(model.encoded,[128,128,4,1,5,128]);
+ assert.equal(model.events.at(-3),firstRead[0]);
+ assert.deepEqual(model.events.slice(-3).flatMap(batch=>JSON.parse(batch).map(r=>r.id)),rows.map(row=>row.orderSn));
+}
+// Full refreshes must recheck both the DOM and every payload, even when
+// the page advertises the same revision and size.
+{
+ const page=html(listCard(1)),model=pageSource(page,[first]);
+ assert.ok(model.read()[0].ready);
+ const price=page.document.querySelector('[data="1"]').lastElementChild;
+ price.textContent='￥7.08';
+ assert.equal(model.read()[0].ready,null);
+ price.textContent='￥6.08';
+ const replace=event=>{
+  if(event===replacement)return;
+  event.stopImmediatePropagation();
+  const [row]=JSON.parse(event.detail);
+  replacement=new page.window.CustomEvent('cargo-xxl-list',{detail:JSON.stringify([{...row,cny:708}])});
+  page.document.dispatchEvent(replacement)
+ };
+ let replacement;
+ page.document.addEventListener('cargo-xxl-list',replace);
+ assert.equal(model.read()[0].ready,null);
+ page.document.removeEventListener('cargo-xxl-list',replace);
+ assert.ok(model.read()[0].ready);
+ const drop=event=>event.stopImmediatePropagation();
+ page.document.addEventListener('cargo-xxl-list',drop);
+ assert.equal(model.read()[0].ready,null);
+ page.document.removeEventListener('cargo-xxl-list',drop);
+ assert.ok(model.read()[0].ready)
+}
 // Simulate a lost batch. Keep the selection unavailable until a complete
 // rescan confirms the missing suffix and its total number of rows.
 {
@@ -356,6 +463,25 @@ let parsed;
 inbox.document.querySelector('textarea').oninput=e=>{parsed=JSON.parse(e.target.value)};
 await vm.runInNewContext(source('deliver'),{document:inbox.document,location:url,Event:inbox.window.Event,browser:{runtime:{sendMessage:m=>listen.send(m,{frameId:0,tab:{id:22},url:url.href})}}});
 assert.equal(parsed.format,'cargoxxl/pdd-1');assert.deepEqual(parsed.rows,rows);
+// A newer application accepts a single string event. If the receiver
+// cannot acknowledge it, the old textarea path must still work.
+for(const accepts of [true,false]){
+ const page=html('<textarea id="pddInbox" data-ready="yes" data-transfer="event"></textarea>');
+ const box=page.document.getElementById('pddInbox');
+ const messages=[],events=[];
+ box.addEventListener('cargo-xxl-import',e=>{
+  assert.equal(typeof e.detail,'string');
+  assert.equal(box.value,'');
+  events.push(JSON.parse(e.detail));
+  if(accepts)e.preventDefault()
+ });
+ box.addEventListener('input',()=>messages.push(JSON.parse(box.value)));
+ await vm.runInNewContext(source('deliver'),{document:page.document,location:url,Event:page.window.Event,
+  CustomEvent:page.window.CustomEvent,browser:{runtime:{sendMessage:async()=>rows}}});
+ assert.deepEqual(events,[parsed]);
+ assert.deepEqual(messages,accepts?[]:[parsed]);
+ if(accepts)assert.equal(box.value,'')
+}
 await listen.close(22);await listen.close(5);
 assert.deepEqual(memory,{});
 console.log('PASS: list-only Firefox workflow, no navigation for incomplete rows, reimport with tracking and tab-scoped delivery.');

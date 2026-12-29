@@ -4,9 +4,9 @@
 // APIs in this world. Only collect the fields needed to identify order cards.
 (()=>{
  if(location.origin!=='https://mobile.yangkeduo.com'||location.pathname!=='/orders.html')return;
- const cache=new Map();
- // Appends keep the insertion order of the existing Map. Replacing even one
- // entry invalidates every offset held by a reader of the previous revision.
+ const offsets=new Map(),rows=[],encoded=[],batchSize=128;
+ // Appends preserve offsets. Replacing a row invalidates the scroll
+ // cursor, but only its own batch needs to be serialized again.
  let revision=0;
  // The initial page uses camelCase, the list responses use snake_case.
  // Convert the small, fixed set of field names once, never once per order.
@@ -58,10 +58,13 @@
    try{
     const id=str(field(order,'order_sn'),31);
     // Initial data only fills gaps. A later list response always wins.
-    if(!/^\d{6}-\d{10,24}$/.test(id)||initial&&cache.has(id))continue;
+    if(!/^\d{6}-\d{10,24}$/.test(id)||initial&&offsets.has(id))continue;
     const row=project(order,id);
-    if(cache.has(id))revision++;
-    cache.set(id,row)
+    const index=offsets.get(id)??rows.length;
+    if(index<rows.length)revision++;
+    else offsets.set(id,index);
+    rows[index]=row;
+    encoded[Math.floor(index/batchSize)]=null
    }catch{/* Ignore one malformed entry without affecting the site's own list. */}
   }
  }
@@ -74,21 +77,19 @@
   // revision and length. Regular reads always start at the beginning.
   const cursor=typeof event.detail==='string'&&event.detail.match(/^(\d+):(\d+)$/);
   let skip=cursor&&Number(cursor[1])===revision?Number(cursor[2]):0;
-  if(skip>cache.size)skip=0;
-  const state=revision+':'+cache.size+':'+skip;
+  if(skip>rows.length)skip=0;
+  const state=revision+':'+rows.length+':'+skip;
   document.dispatchEvent(new CustomEvent('cargo-xxl-list-state',{detail:state}));
-  if(skip===cache.size)return;
   // Only strings cross the page/extension boundary. Never send order links,
   // addresses, account information or the complete original response.
   // Keep each synchronous message small without discarding earlier pages.
-  const send=rows=>document.dispatchEvent(new CustomEvent('cargo-xxl-list',{detail:JSON.stringify(rows)}));
-  const chunk=[];
-  for(const row of cache.values()){
-   if(skip>0){skip--;continue}
-   chunk.push(row);
-   if(chunk.length===128){send(chunk);chunk.length=0}
+  // A suffix can start midway through a batch. Keep those one-off
+  // serializations out of the cache used by full reads.
+  for(let i=skip;i<rows.length;i+=batchSize){
+   const detail=i%batchSize?JSON.stringify(rows.slice(i,i+batchSize)):
+    (encoded[i/batchSize]??=JSON.stringify(rows.slice(i,i+batchSize)));
+   document.dispatchEvent(new CustomEvent('cargo-xxl-list',{detail}))
   }
-  if(chunk.length)send(chunk)
  });
  function isList(input){
   try{
