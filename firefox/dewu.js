@@ -7,6 +7,17 @@
   return element
  };
  const api=window.CargoDewu;
+ const extension=globalThis.browser||globalThis.chrome;
+ const profileKey='cargo-timings';
+ extension.storage?.session?.get(profileKey).then(data=>CargoProtocol.setMeasuring(data[profileKey]?.enabled)).catch(()=>{});
+ extension.storage?.onChanged?.addListener((changes,area)=>{
+  if(area==='session'&&changes[profileKey])CargoProtocol.setMeasuring(changes[profileKey].newValue?.enabled)
+ });
+ async function loadData(operation,task){
+  const before=CargoProtocol.clock(),result=await task();
+  CargoProtocol.sample(extension.runtime,operation,CargoProtocol.clock()-before,result?.networkMs);
+  return result
+ }
  const login=$('login'),fields=$('fields'),phone=$('phone'),code=$('code'),sendCode=$('send-code');
  const loginStatus=$('login-status'),loginError=$('login-error');
  const orders=$('orders'),list=$('order-list'),refresh=$('refresh'),retryPage=$('reload-page'),logout=$('logout');
@@ -401,7 +412,7 @@
   const e=job.entry;
   job.state='loading';paintJob(job);paint(e);updateBar();
   try{
-   const response=await (job.kind==='detail'?api.fetchDetail(job.id,signal):api.fetchTrace(job.id,signal));
+   const response=await loadData('dewu-'+job.kind,()=>job.kind==='detail'?api.fetchDetail(job.id,signal):api.fetchTrace(job.id,signal));
    if(signal.aborted||!isCurrent(e)||orders.hidden)return;
    const data=response?.data,ref=data?.basicOrderInfo?.subOrderNo;
    if(!data||typeof data!=='object'||Array.isArray(data)||present(ref)&&String(ref)!==job.id)throw Error('order');
@@ -506,9 +517,11 @@
   if(e.number&&text===fallback){caption.className='dw-order-tail';caption.textContent=e.number;caption.title=fallback}
   e.foot.replaceChildren(icon(e.hasTrack?'truck':'box'),caption,icon('right'))
  }
+ let selectionStart=0;
  function pick(e,on){
   if(!e.eligible||selected.has(e)===on)return;
   if(on){
+   if(!selected.size)selectionStart=Date.now();
    selected.add(e);
    for(const job of e.jobs)requestJob(job)
   }else{
@@ -649,7 +662,7 @@
   }
   const rows=[...selected],{total}=selection.stats;
   $('review-total').textContent='Заказов '+selected.size+' · '+amount(total);
-  review.showModal();review.scrollTop=0;transfer.start();reviewWindow.set(rows);updateReview();
+  review.showModal();review.scrollTop=0;transfer.start(selectionStart);reviewWindow.set(rows);updateReview();
   document.documentElement.classList.add('dw-modal');
   window.history.pushState({dwReview:true},'')
  }
@@ -870,7 +883,7 @@
   list.setAttribute('aria-busy','true');
   try{
    const cursor={lastId:append?lastId:'',communityLastId:append?communityLastId:''};
-   const {data}=await api.fetchOrders(cursor,request.signal);
+   const {data}=await loadData('dewu-list',()=>api.fetchOrders(cursor,request.signal));
    if(request.signal.aborted)return;
    if(version!==ordersVersion)return;
    if(!Array.isArray(data?.orderList))throw Error('Missing order list');

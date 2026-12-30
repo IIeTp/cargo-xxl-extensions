@@ -1,13 +1,13 @@
 import globals from 'globals';
 const imports={
  'work':'CargoProtocol',
- 'background':'createWorkQueue ext CargoProtocol CargoServer cargoShop taobaoLogistics CargoShops openKey CargoAccess',
+ 'profile':'cargoShop ext','background':'createCargoProfile createWorkQueue ext CargoProtocol CargoServer cargoShop taobaoLogistics CargoShops openKey CargoAccess',
  'deliver':'CargoProtocol','dewu-core':'createDewuStorage createDewuOrders','dewu-transfer':'CargoProtocol',
- 'dewu-view':'DewuModel','dewu':'DewuModel createDewuView createDewuSelection createDewuTransfer createDewuWindow CargoAccess',
+ 'dewu-view':'DewuModel','dewu':'CargoProtocol DewuModel createDewuView createDewuSelection createDewuTransfer createDewuWindow CargoAccess',
  'market-page':'CargoTaobao Cargo1688','market-pages':'CargoMarket','market':'CargoTaobao Cargo1688',
  'panel':'CargoMarket createOrdersAdapter CargoPdd CargoPages CargoProtocol CargoPanelStyle createCalendar',
  'popup':'CargoShops ext cargoShop CargoProtocol CargoAccess rememberOpen CargoServer',
- 'settings':'CargoServer ext CargoAccess CargoProtocol'
+ 'diagnostics':'ext CargoProtocol CargoAccess CargoServer','settings':'CargoServer ext CargoAccess CargoProtocol'
 };
 export default [{
  files:['firefox/**/*.js'],

@@ -15,7 +15,9 @@ const local='http://127.0.0.1:8777',remote='https://cargo.example:8443';
 let server,queries=0,tabs=[],mode='ok',grants=true,receiver,closes=0,created;
 const events=[],requests=[],origins=new Set(['http://127.0.0.1/*']);
 const browser={
- runtime:{sendMessage:async m=>{events.push(m.type+' '+m.market);return true},getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings'),
+ runtime:{sendMessage:async m=>{
+  if(m.type==='diagnostics')return {enabled:m.action==='start',capacity:64,usage:{used:100,limit:10485760},rows:[]};
+  events.push(m.type+' '+m.market);return true},getManifest:()=>manifest,openOptionsPage:async()=>events.push('settings'),
   getURL:path=>'moz-extension://cargo-test/'+path},
  tabs:{
   query:async filter=>{
@@ -124,6 +126,9 @@ mode='offline';await p('refresh').onclick();
 assert.equal(p('state').dataset.status,'error');assert.equal(events.length,0);
 console.log('PASS: toolbar opens a menu without navigation, actions, tab reuse and server status.');
 const s=await load('settings.html'),field=s('server'),result=s('result');
+assert.match(s('usage').textContent,/10 МБ/);
+await s('record').onclick();assert.match(s('profile-result').textContent,/Идёт запись/);
+await s('record').onclick();assert.match(s('profile-result').textContent,/выключена/);
 const save=()=>s('connection').onsubmit({preventDefault(){}});
 assert.equal(field.value,local);
 for(const value of ['','javascript:alert(1)','http://cargo.example','https://*.example','https://me:password@cargo.example','https://example.org/path','https://example.org?x','https://example.org/#foo','https://example.org:0','https://mobile.yangkeduo.com','https://market.m.taobao.com']){

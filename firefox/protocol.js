@@ -7,22 +7,28 @@
  * @typedef {{id:string,rows:CargoRow[],time:number,market?:Shop,origin?:string,space?:string}} Draft
  * @typedef {{code:string,error:string,tooLarge?:boolean}} CargoFailure
  * @typedef {{ok?:boolean,changed?:boolean,error?:string,code?:string}} TransferResult
- * @typedef {{get:[{},Draft|null],put:[{rows:CargoRow[],space?:string,origin?:string,delivery?:object},Draft|CargoFailure],
+ * @typedef {{diagnostics:[{action:string},{enabled:boolean,capacity:number,rows:object[],usage:{limit:number,used:number}}],
+ * timing:[{token:string,elapsed:number,received?:boolean,jsonMs?:number,bytes?:number,dispatchMs?:number},void],
+ * sample:[{operation:string,elapsed:number,networkMs?:number},void],get:[{},Draft|null],put:[{rows:CargoRow[],started?:number,space?:string,origin?:string,delivery?:object},Draft|CargoFailure],
  * edit:[{id:string},boolean],clear:[{},boolean],plan:[{},ImportPlan|null],intent:[{},boolean],
  * destination:[{},string],deliver:[{origin:string},TransferResult],receive:[{packet:string,space?:string},CargoRow[]|object|null],
  * saved:[{packet:string,space?:string},boolean],sync:[{plan:ImportPlan,market?:Shop,order?:string,alias?:string},TransferResult],
  * 'dewu-target':[{tabId?:number},{origin:string,space?:string,error?:string}],
  * cancel:[{operation:string,tabId?:number},boolean],
- * 'dewu-transfer':[{tabId?:number,requestId?:string,origin:string,space?:string,file:object},TransferResult],
+ * 'dewu-transfer':[{tabId?:number,requestId?:string,started?:number,origin:string,space?:string,file:object},TransferResult],
  * 'open-orders':[{market:Shop},boolean],'taobao-track':[{orderId:string},object],uiFont:[{},ArrayBuffer|null]}} CargoCalls
  */
 const CargoProtocol=(()=>{
+ let measuring=false;
+ const clock=()=>globalThis.performance?.now()??Date.now();
  const fields={
-  get:{},put:{rows:'array',space:'?string',origin:'?string',delivery:'?object'},edit:{id:'string'},clear:{},plan:{},
+  diagnostics:{action:'string'},sample:{operation:'string',elapsed:'number',networkMs:'?number'},
+  timing:{token:'string',elapsed:'number',received:'?boolean',jsonMs:'?number',bytes:'?number',dispatchMs:'?number'},
+  get:{},put:{rows:'array',started:'?number',space:'?string',origin:'?string',delivery:'?object'},edit:{id:'string'},clear:{},plan:{},
   intent:{},destination:{},deliver:{origin:'string'},receive:{packet:'string',space:'?string'},saved:{packet:'string',space:'?string'},
   sync:{plan:'object',market:'?string',order:'?string',alias:'?string'},
   'dewu-target':{tabId:'?number'},cancel:{operation:'string',tabId:'?number'},
-  'dewu-transfer':{tabId:'?number',requestId:'?string',origin:'string',space:'?string',file:'object'},
+  'dewu-transfer':{tabId:'?number',requestId:'?string',started:'?number',origin:'string',space:'?string',file:'object'},
   'open-orders':{market:'?string'},'taobao-track':{orderId:'string'},uiFont:{}
  };
  // Verify the shape at both ends. Sender, origin, shop and ownership checks stay in the receiver.
@@ -50,9 +56,25 @@ const CargoProtocol=(()=>{
   * @param {typeof chrome.runtime} runtime
   * @param {K} type
   * @param {CargoCalls[K][0]} data
+  * @param {((finish:Function)=>void)} [onTiming]
   * @returns {Promise<CargoCalls[K][1]>}
   */
- function send(runtime,type,data){return runtime.sendMessage(message(type,data))}
+ async function send(runtime,type,data,onTiming=undefined){
+  const start=clock();
+  const reply=await runtime.sendMessage(message(type,data));
+  if(!reply?.timingId){
+   if(type!=='cancel')measuring=false;
+   return reply
+  }
+  measuring=true;
+  const elapsed=clock()-start;
+  const finish=(extra={})=>runtime.sendMessage(message('timing',{token:reply.timingId,elapsed,...extra})).catch(()=>{});
+  if(onTiming)onTiming(finish);else finish();
+  return reply.value
+ }
+ function sample(runtime,operation,elapsed,networkMs=0){
+  if(measuring)runtime.sendMessage(message('sample',{operation,elapsed,networkMs})).catch(()=>{})
+ }
  const errors={
   quota:'Не хватило памяти расширения. Скачай выбранные заказы или сократи период.',
   storage:'Не удалось записать данные в хранилище браузера. Повтори попытку или скачай JSON.',
@@ -62,5 +84,5 @@ const CargoProtocol=(()=>{
  };
  /** @param {keyof errors} code @returns {CargoFailure} */
  function failure(code){return {code,error:errors[code],...(code==='quota'?{tooLarge:true}:{})}}
- return Object.freeze({message,send,accepts,failure})
+ return Object.freeze({message,send,accepts,failure,clock,sample,setMeasuring:value=>{measuring=value===true}})
 })();

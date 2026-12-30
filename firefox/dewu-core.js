@@ -1216,6 +1216,7 @@
     const headers = buildHeaders(token, now);
     headers['Content-Type'] = 'application/json; charset=utf-8';
     if (opts.headers) Object.assign(headers, opts.headers);
+    const before = opts.signal ? Date.now() : 0;
     let res;
     try {
       res = await global.fetch(APP_BASE + path, {
@@ -1227,13 +1228,14 @@
     } catch (cause) {
       throw makeError(0, 0, cause && cause.message ? cause.message : 'Network error', null, null);
     }
+    const networkMs = before ? Date.now() - before : 0;
     const parsed = await readFetchResponse(res);
     const raw = parsed.raw;
     const httpOk = responseIsHttpOk(res);
     const businessBad = raw && typeof raw === 'object' && raw.status !== undefined && Number(raw.status) !== 200;
     if (!httpOk || businessBad) throw errorFromResponse(res, raw, parsed.text, 'Dewu request failed');
     const data = raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'data') ? raw.data : undefined;
-    return { data, response: res, raw, body };
+    return { data, response: res, raw, body, networkMs };
   }
 
   function cloneObject(value) {

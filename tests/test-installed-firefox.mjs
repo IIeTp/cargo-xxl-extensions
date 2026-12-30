@@ -62,6 +62,9 @@ try{
  assert.equal(await evaluate('CargoAccess.needsPhone("dewu")'),true);
  assert.equal(await evaluate('CargoAccess.active("pdd")'),false);
  assert.equal(await evaluate('CargoAccess.active("dewu")'),false);
+ const diagnostics=action=>evaluate("CargoProtocol.send(browser.runtime,'diagnostics',{action:'"+action+"'}).then(d=>d.enabled&&d.usage.limit>0)");
+ assert.equal(await diagnostics('start'),true);
+ assert.equal(await diagnostics('stop'),false);
  await call('webExtension.uninstall',{extension:id});
  console.log('PASS Firefox installed release ZIP, settings, consent and inactive Dewu')
 }finally{

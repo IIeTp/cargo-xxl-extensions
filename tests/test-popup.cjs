@@ -27,6 +27,11 @@ const lists={
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
   await require('./grant.cjs')(ctx,worker,Object.keys(lists));
   const menu=new URL('popup.html',worker.url()).href;
+  const settings=await ctx.newPage();
+  await settings.goto(new URL('settings.html',worker.url()).href);
+  await settings.locator('#profile summary').click();
+  await settings.locator('#record').click();
+  await settings.getByText(/^Идёт запись/).waitFor();
   async function click(shop,existing){
    const page=await ctx.newPage();
    await page.goto(menu);
@@ -57,6 +62,18 @@ const lists={
   await old.goto('https://mobile.yangkeduo.com/goods.html');
   await old.evaluate(url=>history.replaceState(null,'',url),lists.pdd);
   assert.equal(await click('pdd',old),old);
-  console.log('PASS restored order tab without the panel')
+  console.log('PASS restored order tab without the panel');
+  await settings.locator('#record').click();
+  await settings.getByText(/^Запись выключена ·/).waitFor();
+  const [file]=await Promise.all([settings.waitForEvent('download'),settings.locator('#export').click()]);
+  const raw=require('node:fs').readFileSync(await file.path(),'utf8');
+  assert.ok(!raw.includes('https:')&&!raw.includes('http:')&&!raw.includes('chrome-extension:'));
+  const {rows}=JSON.parse(raw);
+  assert.ok(rows.some(r=>r.operation==='plan'&&Number.isFinite(r.transportMs)));
+  assert.ok(rows.some(r=>r.operation==='shop-read'&&r.shop==='pdd'));
+  assert.ok(rows.length<=64);
+  await settings.locator('#clear-profile').click();
+  await settings.getByText(/0 из 64 замеров/).waitFor();
+  console.log('PASS timed popup operations, local JSON report without URLs, pause and clear')
  }finally{await ctx.close()}
 })().catch(err=>{console.error(err);process.exitCode=1});

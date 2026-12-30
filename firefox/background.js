@@ -43,7 +43,10 @@ function storeTemporary(key,value){
   try{
    try{await memory.set({[key]:value})}
    catch(error){
-    if(!storageFailure(error).tooLarge||!await sweep())throw error;
+    if(!storageFailure(error).tooLarge)throw error;
+    const reclaimed=await sweep();
+    if(await read('cargo-timings'))await memory.remove('cargo-timings');
+    else if(!reclaimed)throw error;
     await memory.set({[key]:value})
    }
   }catch(error){return storageFailure(error)}
@@ -115,7 +118,7 @@ async function checkImport(origin,market,signal){
   throw Error('Для импорта Dewu нужен Cargo XXL 1.0.27 или новее. Можно скачать JSON.')
 }
 // Every source uses one recipient tab, the configured origin and a short-lived packet.
-async function deliverJob(tab,job,destination,signal){
+async function deliverJob(tab,job,destination,signal,ctx){
  const origin=await CargoServer.current();
  if(job.origin&&job.origin!==origin)return CargoProtocol.failure('server');
  if(origin!==destination)return {changed:true};
@@ -133,14 +136,14 @@ async function deliverJob(tab,job,destination,signal){
    }
   }
   signal.throwIfAborted();
-  await checkImport(origin,job.market,signal);
+  await profile.span(ctx,'networkMs',()=>checkImport(origin,job.market,signal));
   signal.throwIfAborted();
   await CargoServer.prepare(origin)
  }catch(error){return {error:error.message}}
  if(origin!==await CargoServer.current())return {changed:true};
  signal.throwIfAborted();
  if(job.market==='dewu'){
-  const failure=await storeTemporary(jobKey(tab),job);
+  const failure=await profile.span(ctx,'storageMs',()=>storeTemporary(jobKey(tab),job));
   if(failure)return failure
  }
  signal.throwIfAborted();
@@ -148,13 +151,15 @@ async function deliverJob(tab,job,destination,signal){
  return opening(packetKey(packet),async()=>{
   const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
   if(signal.aborted)return CargoProtocol.failure('cancelled');
-  const failure=await storeTemporary(packetKey(packet),{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin});
+  const failure=await profile.span(ctx,'storageMs',()=>storeTemporary(packetKey(packet),{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin}));
   return failure||{ok:true}
  })
 }
-async function handle(message,sender,signal){
+async function handle(message,sender,signal,ctx){
+ const timedPlan=(origin,spaceOnly=false)=>profile.span(ctx,'bridgeMs',()=>planFor(origin,spaceOnly));
+ const started=ctx.active&&Number.isFinite(message.started)?Math.min(Date.now(),Math.max(Date.now()-lifetime,message.started)):undefined;
  signal.throwIfAborted();
- if(message.type==='taobao-track')return lookupParcel(message,sender);
+ if(message.type==='taobao-track')return profile.span(ctx,'bridgeMs',()=>lookupParcel(message,sender));
  if(sender.tab?.incognito)return;
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
@@ -179,7 +184,7 @@ async function handle(message,sender,signal){
   if(message.type==='dewu-target'){
    // Report compatibility before selection data leaves the view. Recheck on submit.
    try{
-    const [{space}]=await Promise.all([planFor(origin,true),checkImport(origin,'dewu',signal)]);
+    const [{space}]=await Promise.all([planFor(origin,true),profile.span(ctx,'networkMs',()=>checkImport(origin,'dewu',signal))]);
     return {origin,space}
    }catch(error){return {origin,error:error.message}}
   }
@@ -187,12 +192,12 @@ async function handle(message,sender,signal){
   if(origin!==message.origin)return {changed:true};
   if(file?.format!=='cargo-xxl/dewu-review'||file.market!=='dewu'||file.version!==1||file.demo||
      file.timeZone!=='Asia/Shanghai'||!Array.isArray(file.orders)||!file.orders.length||file.orders.length>100000)return;
-  if(space&&(!/^[a-f0-9]{24}$/.test(space)||(await planFor(origin,true)).space!==space))
+  if(space&&(!/^[a-f0-9]{24}$/.test(space)||(await timedPlan(origin,true)).space!==space))
    return CargoProtocol.failure('space');
   const current=message.requestId&&await jobFor(tab);
   if(current?.market==='dewu'&&current.requestId===message.requestId&&current.space===space)
-   return deliverJob(tab,current,origin,signal);
-  return deliverJob(tab,{id:crypto.randomUUID(),requestId:message.requestId,time:Date.now(),market:'dewu',origin,space,file},origin,signal)
+   return deliverJob(tab,current,origin,signal,ctx);
+  return deliverJob(tab,{id:crypto.randomUUID(),requestId:message.requestId,started,time:Date.now(),market:'dewu',origin,space,file},origin,signal,ctx)
  }
  if(!sender.tab||sender.frameId!==0)return;
  const page=new URL(sender.url),tab=sender.tab.id;
@@ -226,6 +231,7 @@ async function handle(message,sender,signal){
   const job=await jobFor(packet.source);
   if(job?.space&&job.space!==message.space)return {mismatch:true};
   if(job?.id!==packet.jobId)return;
+  ctx.market=job.market||'pdd';ctx.owner=packet.source;ctx.started=job.started||job.time;
   if(message.type==='saved'){
    const removed=await atomic(async()=>{
     if((await read(jobKey(packet.source)))?.id!==packet.jobId)return false;
@@ -259,7 +265,7 @@ async function handle(message,sender,signal){
  if(message.type==='plan'){
   const origin=await CargoServer.current();
   const intent=await read(intentKey(tab));
-  const plan=await planFor(origin);
+  const plan=await timedPlan(origin);
   if(intent&&Date.now()-intent.time<lifetime){
    if((intent.market||'pdd')!==market||origin!==intent.origin||plan?.space!==intent.space)return {blocked:true};
    return intent.alias?{...plan,ids:intent.ids,alias:intent.alias}:{...plan,ids:intent.ids}
@@ -270,7 +276,7 @@ async function handle(message,sender,signal){
  const key=jobKey(tab),job=await jobFor(tab);
  if(job&&(job.market||'pdd')!==market)return;
  if(message.type==='get')return job;
- if(message.type==='deliver'&&job?.rows.length)return deliverJob(tab,job,message.origin,signal);
+ if(message.type==='deliver'&&job?.rows.length)return deliverJob(tab,job,message.origin,signal,ctx);
  if(message.type==='edit'){
   if(!job||job.id!==message.id)return false;
   await memory.remove(key);return true
@@ -290,26 +296,37 @@ async function handle(message,sender,signal){
   // Keep the summary with the draft only. Export and handoff use job.rows.
   if(market==='taobao'&&message.delivery)next.delivery=message.delivery;
   if(message.space){next.space=message.space;next.origin=message.origin}
-  const failure=await storeTemporary(key,next);
+  if(started)next.started=started;
+  const failure=await profile.span(ctx,'storageMs',()=>storeTemporary(key,next));
   if(failure)return failure;
   return next
  }
 }
-const work=createWorkQueue();
+const work=createWorkQueue(),profile=createCargoProfile(memory,sessionUsage);
 ext.runtime.onMessage.addListener((message,sender,reply)=>{
  if(!CargoProtocol.accepts(message)||sender.tab?.incognito){reply();return true}
+ if(message.type==='diagnostics'){
+  if(sender.frameId>0||sender.url?.split('#')[0]!==ext.runtime.getURL('settings.html')){reply();return true}
+  profile.control(message.action).then(reply,()=>reply(null));return true
+ }
+ if(message.type==='timing'||message.type==='sample'){
+  const task=message.type==='timing'?profile.finish(message,sender):profile.sample(message,sender);
+  task.then(()=>reply(),()=>reply());return true
+ }
  if(message.type==='cancel'){
   if(sender.frameId>0||!['deliver','dewu-transfer','dewu-target','plan','taobao-track'].includes(message.operation)){reply(false);return true}
   const tab=sender.tab?.id??message.tabId;
   if(Number.isInteger(tab)&&sender.url)work.cancel(tab,sender.documentId||sender.url,message.operation);
   reply(true);return true
  }
- const result=work.submit(message,sender,signal=>handle(message,sender,signal));
+ const result=profile.run(message,sender,(ctx,started)=>work.submit(message,sender,signal=>{
+  started();return handle(message,sender,signal,ctx)
+ }));
  result.then(reply,()=>reply(message.type==='taobao-track'?{error:'bridge'}:null));
  return true
 });
 ext.tabs.onRemoved.addListener(id=>{
- work.cancel(id);
+ work.cancel(id);profile.forget(id);
  return atomic(()=>sweep(id)).catch(()=>{})
 });
 ext.runtime.onInstalled?.addListener(async({reason})=>{

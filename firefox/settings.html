@@ -11,6 +11,7 @@
  <script src="access.js" defer></script>
  <script src="server.js" defer></script>
  <script src="settings.js" defer></script>
+ <script src="diagnostics.js" defer></script>
 </head>
 <body class="settings">
  <header>
@@ -43,6 +44,22 @@
   <section>
    <h2>Заказы в расширении</h2>
    <p>Выбери Pinduoduo, Taobao, 1688 или Dewu. Точка на значке означает, что заказы уже открыты в этом окне.</p>
+  </section>
+  <section id="diagnostics" aria-labelledby="diagnostic-title">
+   <h2 id="diagnostic-title">Диагностика</h2>
+   <p id="usage"></p>
+   <details id="profile">
+    <summary>Профилирование</summary>
+    <p>Запись выключена по умолчанию. В памяти сеанса остаются последние 64 замера. В отчёте нет адресов, номеров заказов и содержимого покупок.</p>
+    <div class="profile-actions">
+     <button id="record" type="button" class="primary" disabled>Начать запись</button>
+     <button id="read-profile" type="button" class="secondary">Обновить</button>
+     <button id="export" type="button" disabled>Скачать отчёт</button>
+     <button id="clear-profile" type="button" disabled>Очистить</button>
+    </div>
+    <p id="profile-result" role="status"></p>
+    <ol id="slowest" aria-label="Самые долгие операции"></ol>
+   </details>
   </section>
  </main>
 </body>

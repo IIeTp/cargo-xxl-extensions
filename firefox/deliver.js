@@ -33,23 +33,29 @@
  for(let n=0;n<150;n++){
   const inbox=document.querySelector('#pddInbox[data-ready="yes"]');
   if(inbox){
-   const rows=await CargoProtocol.send(ext.runtime,'receive',{packet:match[1],space:space()});
-   if(rows?.mismatch){inbox.dataset.reply='mismatch';inbox.dispatchEvent(new Event('cargo-xxl-opened'));return}
+   let finish;
+   const rows=await CargoProtocol.send(ext.runtime,'receive',{packet:match[1],space:space()},ack=>{finish=ack});
+   if(rows?.mismatch){finish?.();inbox.dataset.reply='mismatch';inbox.dispatchEvent(new Event('cargo-xxl-opened'));return}
    const file=rows?.format==='cargo-xxl/dewu-review'&&Array.isArray(rows.orders);
-   if(!file&&(!Array.isArray(rows)||!rows.length))return;
+   if(!file&&(!Array.isArray(rows)||!rows.length)){finish?.();return}
    inbox.addEventListener('cargo-xxl-saved',()=>{
     CargoProtocol.send(ext.runtime,'saved',{packet:match[1],space:space()}).catch(()=>{})
    },{once:true});
+   const before=CargoProtocol.clock();
    const text=JSON.stringify(file?rows:{format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
+   const after=CargoProtocol.clock();
+   function receipt(){
+    if(finish)finish({received:true,dispatchMs:CargoProtocol.clock()-after,jsonMs:after-before,bytes:new TextEncoder().encode(text).length})
+   }
    // A string can cross the isolated world without becoming textarea
    // content. Acknowledgment covers receipt only. Saving is still explicit.
    if(inbox.dataset.transfer==='event'&&typeof CustomEvent==='function'){
     const sent=new CustomEvent('cargo-xxl-import',{detail:text,cancelable:true});
-    if(!inbox.dispatchEvent(sent))return
+    if(!inbox.dispatchEvent(sent)){receipt();return}
    }
    inbox.value=text;
    inbox.dispatchEvent(new Event('input'));
-   return
+   receipt();return
   }
   await new Promise(done=>setTimeout(done,100))
  }

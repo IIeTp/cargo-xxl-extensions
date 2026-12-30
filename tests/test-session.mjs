@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {parseHTML} from 'linkedom';
 const source=name=>fs.readFileSync(new URL('../firefox/'+name,import.meta.url),'utf8');
 const scripts=JSON.parse(source('manifest.json')).background.scripts.map(source).join('\n');
 let now=1000000,stored={},alarm=null,failure,listen={},nextTab=50;
@@ -27,7 +28,7 @@ const api={
 };
 const healthy=()=>Response.json({service:'cargo-xxl',protocol:1});
 let probe=async()=>healthy();
-const boot=()=>vm.runInNewContext(scripts,{browser:api,URL,crypto,Date:{now:()=>now},AbortSignal,AbortController,fetch:(...args)=>probe(...args)});
+const boot=()=>vm.runInNewContext(scripts,{browser:api,URL,crypto,TextEncoder,Date:{now:()=>now},AbortSignal,AbortController,fetch:(...args)=>probe(...args)});
 const send=(id,type,extra={},url='https://mobile.yangkeduo.com/orders.html')=>new Promise(resolve=>{
  assert.equal(listen.message({type,...extra},{tab:{id},url,frameId:0},resolve),true)
 });
@@ -126,3 +127,80 @@ const double=await Promise.all([send(109,'deliver',{origin}),send(109,'deliver',
 assert.ok(double.every(r=>r.ok));assert.equal(nextTab,n+1);
 assert.equal((await arrival)[0].id,'109','recipient racing tab creation waits for the packet');
 console.log('PASS multiplex: idle tab, four network slots, cancellation, close, deduplication and early receipt');
+const controls=action=>send(777,'diagnostics',{action},api.runtime.getURL('settings.html'));
+assert.equal(await send(103,'diagnostics',{action:'start'}),undefined);
+assert.equal((await controls('read')).enabled,false);
+assert.ok((await controls('start')).enabled);
+const canary='SENSITIVE-DO-NOT-LOG-440019';
+const url='https://mobile.yangkeduo.com/orders.html?private='+canary;
+const report=async (id,type,value,page=url)=>{
+ const reply=await send(id,type,value,page);
+ assert.equal(typeof reply?.timingId,'string');
+ await send(id,'timing',{token:reply.timingId,elapsed:reply.workerMs+3},page);
+ return reply.value
+};
+const began=now;
+now+=15;
+const sample=await report(200,'put',{rows:[{id:canary,tracking:canary}],started:began});
+probe=async()=>{now+=65;return healthy()};
+api.tabs.create=async()=>({id:++nextTab});
+await report(200,'deliver',{origin});
+const packet=sample.id;
+now+=20;
+const inbound=await send(nextTab,'receive',{packet},origin+'/');
+assert.equal(inbound.value[0].tracking,canary);
+now+=2;
+await send(nextTab,'timing',{token:inbound.timingId,elapsed:inbound.workerMs+4,jsonMs:1,bytes:186,dispatchMs:1,received:true},origin+'/');
+const summary=await controls('read');
+assert.equal(summary.rows.length,3);
+const [save,submit,receipt]=summary.rows;
+assert.ok(save.bytes>30&&save.used>0&&summary.usage.limit===100000);
+assert.equal(submit.networkMs,65);
+assert.equal(submit.transportMs,3);
+assert.equal(receipt.shop,'pdd');
+assert.equal(receipt.owner,save.tab);
+assert.equal(receipt.endToEndMs,102);
+assert.equal(receipt.jsonMs,1);
+assert.ok(!JSON.stringify(summary).includes(canary));
+assert.ok(!JSON.stringify(summary).includes(origin));
+boot();
+assert.equal((await controls('read')).rows.length,3);
+// Exercise the actual receiver and both ends of the timing protocol, with no external server.
+const {document,Event}=parseHTML('<html><body><textarea id="pddInbox" data-ready="yes"></textarea></body></html>');
+const receiverURL=new URL(origin+'/#pdd-import-'+packet);
+let finished;
+const bridge={runtime:{sendMessage:msg=>{
+ const {type,...data}=msg;
+ const result=send(nextTab,type,data,receiverURL.href);
+ if(type==='timing')finished=result;
+ return result
+}}};
+await vm.runInNewContext(source('protocol.js')+'\n'+source('deliver.js'),{document,browser:bridge,location:receiverURL,Event,TextEncoder});
+await finished;
+assert.ok(document.querySelector('textarea').value.includes(canary));
+const timed=(await controls('read')).rows.at(-1);
+assert.ok(timed.bytes>80&&Number.isFinite(timed.dispatchMs)&&Number.isFinite(timed.jsonMs));
+assert.ok(!JSON.stringify(timed).includes(canary));
+let release;
+probe=()=>new Promise(resolve=>{release=()=>resolve(healthy())});
+await report(211,'put',{rows:[{id:'delay'}]});
+const delayed=report(211,'deliver',{origin});
+await turn();
+const behind=report(211,'get',{});
+await turn();
+now+=37;release();
+await Promise.all([delayed,behind]);
+const queued=(await controls('read')).rows.find(r=>r.operation==='get');
+assert.equal(queued.queueMs,37);
+for(let i=0;i<70;i++)await send(200,'sample',{operation:'shop-filter',elapsed:i},url);
+assert.equal((await controls('read')).rows.length,64);
+
+session.QUOTA_BYTES=bytes(stored)+50;
+assert.ok((await report(221,'put',{rows:[{id:'quota',title:'x'.repeat(500)}]})).id);
+assert.equal(stored['cargo-timings'],undefined,'order data takes priority over optional measurements');
+session.QUOTA_BYTES=100000;
+await controls('stop');
+assert.equal((await send(200,'get')).id,sample.id);
+await controls('clear');
+assert.equal((await controls('read')).rows.length,0);
+console.log('PASS profile timing, quota, end-to-end receipt, privacy canaries, restart, pause and clear');

@@ -5,7 +5,7 @@ function createDewuTransfer(snapshot){
  const {runtime}=extension;
  const get=name=>document.getElementById('dewu-'+name);
  const dialog=get('review'),send=get('transfer'),download=get('download'),note=get('review-note');
- let reviewId,owner,revision=0,target=null,busy=false,ready=false,sent=false;
+ let reviewId,owner,started,revision=0,target=null,busy=false,ready=false,sent=false;
  function enable(){
   send.disabled=!target||!ready||busy||sent;
   download.disabled=!ready;
@@ -16,7 +16,8 @@ function createDewuTransfer(snapshot){
   note.dataset.state=state;
   note.textContent=text
  }
- async function start(){
+ async function start(selectedAt){
+  started=selectedAt||Date.now();
   const rev=++revision;
   reviewId=crypto.randomUUID();
   target=null;busy=false;sent=false;ready=false;enable();
@@ -43,7 +44,7 @@ function createDewuTransfer(snapshot){
   try{
    const file=snapshot();
    if(!file.orders.length)throw Error();
-   const response=await CargoProtocol.send(runtime,'dewu-transfer',{requestId:reviewId,origin:target.origin,space:target.space,tabId:target.tabId,file});
+   const response=await CargoProtocol.send(runtime,'dewu-transfer',{requestId:reviewId,started,origin:target.origin,space:target.space,tabId:target.tabId,file});
    if(rev!==revision)return;
    if(response?.changed){target=null;report('Сервер изменился. Вернись к выбору и снова открой предпросмотр.','error')}
    else if(response?.error)report(response.error,'error');

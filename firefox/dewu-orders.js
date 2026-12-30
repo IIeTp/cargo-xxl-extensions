@@ -17,7 +17,7 @@ function createDewuOrders(postSigned){
       params.filterOption = input.filterOption;
     }
     const result = await postSigned('/api/v1/app/biz-aggregate/order/buyerOrderList/agg', params, {signal});
-    return { data: result.data, response: result.response, raw: result.raw };
+    return { data: result.data, response: result.response, raw: result.raw, networkMs: result.networkMs };
   }
 
   async function fetchDetail(subOrderNo, signal) {
@@ -34,7 +34,7 @@ function createDewuOrders(postSigned){
       },
     };
     const result = await postSigned('/api/v1/app/order-biz/buyerAppOrderQuery/queryDetail', params, {signal});
-    return { data: result.data, response: result.response, raw: result.raw };
+    return { data: result.data, response: result.response, raw: result.raw, networkMs: result.networkMs };
   }
 
   async function fetchTrace(subOrderNo, signal) {
@@ -43,7 +43,7 @@ function createDewuOrders(postSigned){
       extInfo: { '564xuyuan': '0', zhuom593: '1' },
     };
     const result = await postSigned('/api/v1/app/order-interface/trade/order/logistic/detail', params, {signal});
-    return { data: result.data, response: result.response, raw: result.raw };
+    return { data: result.data, response: result.response, raw: result.raw, networkMs: result.networkMs };
   }
 
   return {fetchOrders,fetchDetail,fetchTrace}

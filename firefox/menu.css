@@ -122,3 +122,10 @@ h2{font-size:18px;letter-spacing:-.015em}
 .shop-grant{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 0}
 .shop-grant:target{border-block:2px solid currentColor}
 .shop-grant button{padding-inline:14px}
+#profile{margin:12px 0}
+#profile summary{font-weight:620;cursor:pointer;padding:8px 0}
+.profile-actions,#slowest li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.profile-actions{margin-top:12px}
+#slowest{padding:0;margin:10px 0}
+#slowest li{justify-content:space-between;border-top:1px solid var(--line);padding:8px 0}
+#slowest b{font-variant-numeric:tabular-nums}

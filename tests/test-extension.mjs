@@ -382,7 +382,7 @@ const probe=async(url,options)=>{
  if(!online)throw Error('offline');
  return Response.json({service:'cargo-xxl',protocol:1})
 };
-vm.runInNewContext(source('protocol')+'\n'+source('server')+'\n'+source('work')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal,AbortController});
+vm.runInNewContext(source('protocol')+'\n'+source('server')+'\n'+source('work')+'\n'+source('profile')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal,AbortController});
 let root,navigations=0;
 function visit(content,rows,url=ordersUrl){
  const page=html(content),model=url===ordersUrl?pageSource(page,rows):null;

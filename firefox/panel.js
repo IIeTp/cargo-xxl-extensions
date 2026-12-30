@@ -6,7 +6,12 @@
  const shopName=adapter.name;
  let shopAccount='main',importFile=null;
  const readCurrent=()=>adapter.current(shopAccount,null,plan?.known);
- const readList=(known=plan?.known)=>adapter.read(shopAccount,importFile,known);
+ const readList=async(known=plan?.known)=>{
+  const t=CargoProtocol.clock();
+  const result=await adapter.read(shopAccount,importFile,known);
+  CargoProtocol.sample(ext.runtime,'shop-read',CargoProtocol.clock()-t);
+  return result
+ };
  const $=document.createElement.bind(document),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const ext=typeof browser==='undefined'?chrome:browser;
  const pendingCalls=new Set();
@@ -127,8 +132,8 @@
  let plan=null,requested=null;
  // A manual override wins over the automatic choice for this account.
  const manual=new Map();
- let editing=null;
- function resetChoices(){manual.clear();editing=null}
+ let editing=null,selectionStart=0;
+ function resetChoices(){manual.clear();editing=null;selectionStart=0}
  function selected(row){
   return manual.get(row.id)??(editing?editing.has(row.id):!!plan?.known&&relevant(row))
  }
@@ -183,9 +188,11 @@
    range.from=days[0]||'';range.to=days.at(-1)||'';
    return loadMore()
   }
-  choose('',source)
+  source??=await readList();
+  if(token===loadToken)choose('',source)
  }
  async function start(picked){
+  const started=selectionStart||Date.now();
   let delivery;
   if(market?.source==='taobao'&&!importFile&&picked.some(c=>c.canTrack)){
    delivery=await lookupTracks(picked);
@@ -211,7 +218,7 @@
    rows.push(row)
   }
   if(!rows.length)return;
-  const job=await tell('put',{rows,space:plan?.space,origin:plan?.origin,delivery});
+  const job=await tell('put',{rows,started,space:plan?.space,origin:plan?.origin,delivery});
   if(token!==loadToken)return;
   if(!job){showError('Выбор устарел. Обнови список заказов и повтори.');return}
   if(job.tooLarge||job.error){
@@ -387,7 +394,9 @@
   }
   panel.append(dates,results);
   function filter(){
-   calendar.hide();note='';report=false;render()
+   const t=CargoProtocol.clock();
+   calendar.hide();note='';report=false;render();
+   CargoProtocol.sample(ext.runtime,'shop-filter',CargoProtocol.clock()-t)
   }
   function render(){
    // Release the previous list and its selection totals before reusing a row.
@@ -616,6 +625,8 @@
   const summary=node('div'),counter=node('strong'),tracking=node('small'),amount=node('b','','value');
   summary.append(counter,tracking);total.append(summary,amount);
   function update(){
+   if(count&&!selectionStart)selectionStart=Date.now();
+   if(!count)selectionStart=0;
    counter.textContent='Выбрано '+count+' из '+options.length;
    tracking.textContent=trackSummary(count,tracks,returns);
    amount.textContent=price(sum);
