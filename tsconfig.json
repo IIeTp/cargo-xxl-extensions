@@ -1,0 +1,7 @@
+{
+ "compilerOptions": {
+  "target": "ES2022", "lib":["ES2023","DOM","DOM.Iterable"], "allowJs":true,
+  "noEmit":true, "skipLibCheck":true, "types":["chrome"], "module":"none", "checkJs":true
+ },
+ "include": ["tests/extension-types.d.ts","firefox/access.js","firefox/server.js","firefox/dewu-selection.js"]
+}

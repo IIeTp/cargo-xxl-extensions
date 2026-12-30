@@ -71,6 +71,13 @@ const dir=path.resolve(__dirname,'../firefox');
   assert.deepEqual(stacked.lines,[{file:'firefox/extract.js',line:161,samples:2},{file:'firefox/extract.js',line:162,samples:1}]);
 
   const {profiles,med,repetitions}=await bench(browser,dir,180);
+  console.log('180 orders, median ms',JSON.stringify(med));
+  // Generous cold/shared-runner ceilings. Operation-count checks below catch smaller changes.
+  const budget={open:65,refresh:65,read:18,rescan3:60,readChanged:18,prices:6,sendList:0.6,
+   buildIndex:7,recheck:0.6,all:20,toggle200:14,filter4:95};
+  for(const [phase,limit] of Object.entries(budget)){
+   assert.ok(Number.isFinite(med[phase])&&med[phase]<=limit,phase+' median '+med[phase]+' exceeds '+limit+' ms')
+  }
   assert.ok(med.readChanged>0,'measure a scan after a card replacement');
   assert.ok(med.prices>0,'measure payment extraction separately from list transport and matching');
   assert.ok(med.sendList>=0&&med.buildIndex>=0&&med.recheck>=0,'separate serialization, indexing and revalidation');

@@ -23,7 +23,7 @@ const api={
  runtime:{getURL:n=>'moz-extension://test/'+n,onMessage:on('message')},
  alarms:{onAlarm:on('alarm'),get:async()=>alarm,create:async(name,info)=>{alarm={name,scheduledTime:info.when}},clear:async()=>{alarm=null}},
  permissions:{contains:async()=>true},
- tabs:{onRemoved:on('close'),create:async()=>({id:++nextTab})}
+ tabs:{sendMessage:async()=>{},onRemoved:on('close'),create:async()=>({id:++nextTab})}
 };
 const boot=()=>vm.runInNewContext(scripts,{browser:api,URL,crypto,Date:{now:()=>now},AbortSignal,fetch:async()=>Response.json({service:'cargo-xxl',protocol:1})});
 const send=(id,type,extra={},url='https://mobile.yangkeduo.com/orders.html')=>new Promise(resolve=>{
@@ -55,5 +55,19 @@ assert.ok(!Object.keys(stored).some(k=>k.startsWith('packet-')));
 assert.ok(stored['list-4']);
 now+=40*60000;
 await tick();
+assert.deepEqual(stored,{});
+const origin='http://127.0.0.1:8777';
+for(const tab of [9,10])await send(tab,'put',{rows:[{id:String(tab)}]});
+const replies=await Promise.all([9,10].map(tab=>send(tab,'deliver',{origin})));
+assert.ok(replies.every(r=>r.ok));
+boot();
+const packets=Object.entries(stored).filter(([k])=>k.startsWith('packet-'));
+assert.equal(packets.length,2);
+for(const [key,p] of packets){
+ const packet=key.slice(7);
+ const rows=await send(p.tab,'receive',{packet},origin+'/');
+ assert.equal(rows[0].id,String(p.source));
+ assert.equal(await send(p.tab,'saved',{packet},origin+'/'),true)
+}
 assert.deepEqual(stored,{});
 console.log('PASS session expiry, restart, quota recovery, non-quota errors, independent drafts and packet alarms');

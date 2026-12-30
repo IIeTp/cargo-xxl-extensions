@@ -269,5 +269,8 @@ ext.runtime.onMessage.addListener((message,sender,reply)=>{
  return true
 });
 ext.tabs.onRemoved.addListener(id=>atomic(()=>sweep(id)).catch(()=>{}));
-ext.runtime.onInstalled?.addListener(()=>CargoAccess.upgrade());
+ext.runtime.onInstalled?.addListener(async({reason})=>{
+ await CargoAccess.upgrade();
+ if(reason==='install')await ext.runtime.openOptionsPage()
+});
 ext.permissions?.onRemoved?.addListener(change=>CargoAccess.onRemoved(change));

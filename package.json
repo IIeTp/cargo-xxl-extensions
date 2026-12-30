@@ -1,0 +1,18 @@
+{
+  "name": "cargo-xxl-browser-tests",
+  "private": true,
+  "scripts": {
+    "build": "python3 extension/build.py",
+    "lint": "eslint firefox && tsc --noEmit && addons-linter --warnings-as-errors build/extensions/CargoXXL-Firefox.zip",
+    "test": "node tests/test-access.mjs && node tests/test-session.mjs && node tests/test-menu.mjs && node tests/test-extension.mjs && node tests/test-dewu.mjs && node --test tests/dewu-core.test.mjs && node tests/test-profiler.cjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.10",
+    "addons-linter": "10.18.0",
+    "eslint": "10.17.0",
+    "globals": "17.3.0",
+    "linkedom": "0.18.12",
+    "playwright": "1.62.1",
+    "typescript": "5.9.3"
+  }
+}

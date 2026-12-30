@@ -21,13 +21,19 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y librsvg2-bin
-          npm install --no-save --ignore-scripts linkedom@0.18.12 playwright@1.62.1
+          npm ci --ignore-scripts
           npx playwright install --with-deps chromium firefox
       - run: |
           bash -n extension/upload.sh
           python3 sync-theme.py
           git diff --exit-code firefox/
           python3 extension/build.py
+          npm run lint
+          node tests/test-access.mjs
+          node tests/test-session.mjs
+          node --test tests/dewu-core.test.mjs
+          node tests/test-installed-firefox.mjs
+          node tests/test-installed-chromium.cjs
           python3 tests/test-firefox-release.py
           xvfb-run -a python3 tests/test-chrome-linux.py
           node tests/test-extension.mjs
