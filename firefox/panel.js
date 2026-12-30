@@ -81,7 +81,9 @@
  }
 
  function compact(){
-  ++loadToken;restorePage();mount();panel.className='mini';
+  ++loadToken;restorePage();seenCards.clear();
+  // Release DOM snapshots. A minimized panel keeps its explicit user choices and file.
+  mount();panel.className='mini';
   panel.append(button('Cargo XXL',open,'','brand'))
  }
  function heading(title,allowRefresh=false){
@@ -204,8 +206,8 @@
   const job=await tell('put',{rows,space:plan?.space,origin:plan?.origin,delivery});
   if(token!==loadToken)return;
   if(!job){showError('Выбор устарел. Обнови список заказов и повтори.');return}
-  if(job.tooLarge){
-   showError('Не хватило памяти расширения. Скачай выбранные заказы или сократи период.');
+  if(job.tooLarge||job.error){
+   showError(job.error||'Не хватило памяти расширения. Скачай выбранные заказы или сократи период.');
    panel.querySelector('.fallback')?.remove();
    panel.append(button('Скачать JSON',()=>download(rows),'fallback','download'));
    return
@@ -852,7 +854,10 @@
   if(m.type==='open'){open();reply?.(true)}
   if(m.type==='committed'){resetChoices();if(market){CargoPages.reset();market.clear()}plan=requested=null;seenCards.clear();compact()}
  });
- window.addEventListener('pagehide',()=>{if(search)compact();else ++loadToken});
+ window.addEventListener('pagehide',()=>{
+  compact();resetChoices();plan=requested=importFile=null;
+  if(market){CargoPages.reset();market.clear()}
+ });
  compact();
  tell('intent').then(active=>{if(active)return open()}).catch(()=>{})
 })();

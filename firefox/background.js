@@ -4,6 +4,63 @@ const memory=ext.storage.session;
 const jobKey=id=>'list-'+id,packetKey=id=>'packet-'+id;
 const read=async key=>(await memory.get(key))[key];
 const lifetime=45*60*1000;
+const packetLifetime=5*60*1000;
+const expiryAlarm='cargo-expiry';
+// Only storage mutations share this queue. Never wait for a shop or a network probe here.
+let mutation=Promise.resolve();
+function atomic(fn){
+ const result=mutation.then(fn);
+ mutation=result.catch(()=>{});
+ return result
+}
+async function scheduleExpiry(when){
+ if(!ext.alarms||!Number.isFinite(when))return;
+ const alarm=await ext.alarms.get(expiryAlarm);
+ if(!alarm||alarm.scheduledTime<=Date.now()||alarm.scheduledTime>when)await ext.alarms.create(expiryAlarm,{when})
+}
+async function sweep(closed){
+ const all=await memory.get(null),expired=[];
+ let next=Infinity;
+ for(const [key,value] of Object.entries(all)){
+  const packet=key.startsWith('packet-');
+  if(!packet&&!/^(list|open|refresh)-[0-9]+$/.test(key))continue;
+  const time=key.startsWith('open-')?value:value.time;
+  const until=time+(packet?packetLifetime:lifetime);
+  const removed=closed!=null&&(packet?(value.tab===closed||value.source===closed):key.endsWith('-'+closed));
+  if(removed||!Number.isFinite(until)||Date.now()>=until)expired.push(key);
+  else next=Math.min(next,until)
+ }
+ if(expired.length)await memory.remove(expired);
+ await scheduleExpiry(next);
+ return expired.length
+}
+function storageFailure(error){
+ return /quota|QUOTA_BYTES|storage limit|maximum (?:size|capacity)/i.test(error?.message||'')||error?.name==='QuotaExceededError'
+  ?{code:'quota',tooLarge:true,error:'Не хватило памяти расширения. Скачай выбранные заказы или сократи период.'}
+  :{code:'storage',error:'Не удалось записать данные в хранилище браузера. Повтори попытку или скачай JSON.'}
+}
+function storeTemporary(key,value){
+ return atomic(async()=>{
+  try{
+   try{await memory.set({[key]:value})}
+   catch(error){
+    if(!storageFailure(error).tooLarge||!await sweep())throw error;
+    await memory.set({[key]:value})
+   }
+  }catch(error){return storageFailure(error)}
+  const time=typeof value==='number'?value:value.time;
+  await scheduleExpiry(time+(key.startsWith('packet-')?packetLifetime:lifetime)).catch(()=>{});
+  return null
+ })
+}
+ext.alarms?.onAlarm.addListener(alarm=>{
+ if(alarm.name===expiryAlarm)return atomic(()=>sweep()).catch(()=>{})
+});
+async function sessionUsage(){
+ const limit=memory.QUOTA_BYTES||10485760;
+ const used=memory.getBytesInUse?await memory.getBytesInUse(null):new TextEncoder().encode(JSON.stringify(await memory.get(null))).length;
+ return {used,limit}
+}
 async function jobFor(tab){
  const key=jobKey(tab),job=await read(key);
  if(job&&Date.now()-job.time<lifetime)return job;
@@ -58,12 +115,13 @@ async function deliverJob(tab,job,destination){
  }catch(error){return {error:error.message}}
  if(origin!==await CargoServer.current())return {changed:true};
  if(job.market==='dewu'){
-  try{await memory.set({[jobKey(tab)]:job})}
-  catch{return {error:'Выбрано слишком много заказов. Уменьши выбор или скачай JSON.'}}
+  const failure=await storeTemporary(jobKey(tab),job);
+  if(failure)return failure
  }
  const packet=crypto.randomUUID();
  const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
- await memory.set({[packetKey(packet)]:{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin}});
+ const failure=await storeTemporary(packetKey(packet),{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin});
+ if(failure)return failure;
  return {ok:true}
 }
 async function handle(message,sender){
@@ -73,7 +131,7 @@ async function handle(message,sender){
   const market=message.market||'pdd';
   if(!Object.hasOwn(CargoShops,market))return;
   const target=await ext.tabs.create({url:CargoShops[market],active:true});
-  await rememberOpen(target.id);
+  await storeTemporary(openKey(target.id),Date.now());
   return true
  }
  if(message.type==='dewu-target'||message.type==='dewu-transfer'){
@@ -116,14 +174,15 @@ async function handle(message,sender){
    id.startsWith(market==='1688'?'a8-':'tb-')&&/^[a-z0-9]{2}-[a-f0-9]{32}$/.test(id))&&(requested?requested.has(id):plan.known[id].refresh));
   if(!ids.length)return {empty:true};
   const target=await ext.tabs.create({url:CargoShops[market]});
-  await memory.set({[intentKey(target.id)]:{origin:page.origin,space:plan.space,ids,market,alias,time:Date.now()}});
+  const failure=await storeTemporary(intentKey(target.id),{origin:page.origin,space:plan.space,ids,market,alias,time:Date.now()});
+  if(failure)return failure;
   return {ok:true}
  }
  if((message.type==='receive'||message.type==='saved')&&page.pathname==='/'){
   const id=message.packet;
   if(!/^[a-f0-9-]{36}$/.test(id))return;
   const packet=await read(packetKey(id));
-  if(!packet||packet.tab!==tab||Date.now()-packet.time>300000||
+  if(!packet||packet.tab!==tab||Date.now()-packet.time>=packetLifetime||
      page.origin!==packet.origin||page.origin!==await CargoServer.current())return;
   const job=await jobFor(packet.source);
   if(job?.space&&job.space!==message.space)return {mismatch:true};
@@ -186,7 +245,8 @@ async function handle(message,sender){
   // Keep the summary with the draft only. Export and handoff use job.rows.
   if(market==='taobao'&&message.delivery)next.delivery=message.delivery;
   if(message.space){next.space=message.space;next.origin=message.origin}
-  try{await memory.set({[key]:next})}catch{return {tooLarge:true}}
+  const failure=await storeTemporary(key,next);
+  if(failure)return failure;
   return next
  }
 }
@@ -206,9 +266,4 @@ ext.runtime.onMessage.addListener((message,sender,reply)=>{
  result.then(reply,()=>reply(null));
  return true
 });
-ext.tabs.onRemoved.addListener(async id=>{
- await memory.remove([jobKey(id),intentKey(id),openKey(id)]);
- const all=await memory.get(null);
- const stale=Object.entries(all).filter(([k,v])=>k.startsWith('packet-')&&(v.tab===id||v.source===id||Date.now()-v.time>300000));
- if(stale.length)await memory.remove(stale.map(([key])=>key))
-});
+ext.tabs.onRemoved.addListener(id=>atomic(()=>sweep(id)).catch(()=>{}));
