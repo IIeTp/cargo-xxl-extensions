@@ -3,5 +3,5 @@
   "target": "ES2022", "lib":["ES2023","DOM","DOM.Iterable"], "allowJs":true,
   "noEmit":true, "skipLibCheck":true, "types":["chrome"], "module":"none", "checkJs":true
  },
- "include": ["tests/extension-types.d.ts","firefox/protocol.js","firefox/orders-adapter.js","firefox/dewu-orders.js","firefox/dewu-storage.js","firefox/dewu-model.js","firefox/access.js","firefox/server.js","firefox/dewu-selection.js"]
+ "include": ["tests/extension-types.d.ts","firefox/work.js","firefox/protocol.js","firefox/orders-adapter.js","firefox/dewu-orders.js","firefox/dewu-storage.js","firefox/dewu-model.js","firefox/access.js","firefox/server.js","firefox/dewu-selection.js"]
 }

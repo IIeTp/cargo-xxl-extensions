@@ -6,7 +6,7 @@
  async function plan(){
   const id=space();
   if(!id||location.hash.startsWith('#recipient-'))return null;
-  const response=await fetch('/api/pdd',{headers:{'X-Cargo':'8777','X-Cargo-Space':id},credentials:'same-origin',cache:'no-store',redirect:'error'});
+  const response=await fetch('/api/pdd',{headers:{'X-Cargo':'8777','X-Cargo-Space':id},signal:AbortSignal.timeout(8000),credentials:'same-origin',cache:'no-store',redirect:'error'});
   return response.ok?{space:id,known:await response.json()}:null
  }
  ext.runtime.onMessage?.addListener((m,sender,reply)=>{

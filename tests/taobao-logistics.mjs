@@ -35,7 +35,7 @@ const browser={runtime:{onMessage:{addListener:fn=>listen=fn}},storage:{session:
   injections++;assert.equal(target.tabId,sender.tab.id);assert.equal(world,'MAIN');
   return [{frameId:0,result:await vm.runInNewContext('('+func.toString()+')(...input)',{...page,input:args})}]
  }}};
-vm.runInNewContext(manifest.background.scripts.map(source).join('\n'),{browser,URL,crypto,setTimeout,clearTimeout});
+vm.runInNewContext(manifest.background.scripts.map(source).join('\n'),{browser,URL,crypto,AbortController,setTimeout,clearTimeout});
 const send=(m=request,s=sender)=>new Promise(resolve=>{if(listen(m,s,resolve)!==true)resolve()});
 await send(request,{...sender,frameId:1});
 await send(request,{...sender,url:'https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html'});

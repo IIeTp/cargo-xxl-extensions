@@ -98,41 +98,73 @@ async function lookupParcel(message,sender){
     typeof data.carrier!=='string'||data.carrier.length>96||/[\x00-\x1f\x7f]/.test(data.carrier))return {error:'mismatch'};
  return {orderId,tracking:data.tracking,carrier:data.carrier,signed:data.signed===true}
 }
-async function checkImport(origin,market){
- const info=await CargoServer.check(origin);
+const openings=new Map();
+async function opening(key,fn){
+ const action=Promise.resolve().then(fn);
+ const group=openings.get(key)||new Set();
+ openings.set(key,group);group.add(action);
+ try{return await action}
+ finally{group.delete(action);if(!group.size)openings.delete(key)}
+}
+async function ready(key){
+ if(openings.has(key))await Promise.allSettled([...openings.get(key)])
+}
+async function checkImport(origin,market,signal){
+ const info=await CargoServer.check(origin,signal);
  if(market==='dewu'&&(!Array.isArray(info.imports)||!info.imports.includes('dewu')))
   throw Error('Для импорта Dewu нужен Cargo XXL 1.0.27 или новее. Можно скачать JSON.')
 }
 // Every source uses one recipient tab, the configured origin and a short-lived packet.
-async function deliverJob(tab,job,destination){
+async function deliverJob(tab,job,destination,signal){
  const origin=await CargoServer.current();
  if(job.origin&&job.origin!==origin)return CargoProtocol.failure('server');
  if(origin!==destination)return {changed:true};
  try{
-  await checkImport(origin,job.market);
+  const existing=await read(packetKey(job.id));
+  if(existing?.source===tab&&existing.origin===origin&&Date.now()-existing.time<packetLifetime){
+   const current=await jobFor(tab);
+   if(current?.id===job.id){
+    if(!ext.tabs.get)return {ok:true};
+    const target=await ext.tabs.get(existing.tab).catch(()=>null);
+    if(target&&target.url?.startsWith(origin+'/')){
+     await ext.tabs.update?.(existing.tab,{active:true});
+     return {ok:true}
+    }
+   }
+  }
+  signal.throwIfAborted();
+  await checkImport(origin,job.market,signal);
+  signal.throwIfAborted();
   await CargoServer.prepare(origin)
  }catch(error){return {error:error.message}}
  if(origin!==await CargoServer.current())return {changed:true};
+ signal.throwIfAborted();
  if(job.market==='dewu'){
   const failure=await storeTemporary(jobKey(tab),job);
   if(failure)return failure
  }
- const packet=crypto.randomUUID();
- const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
- const failure=await storeTemporary(packetKey(packet),{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin});
- if(failure)return failure;
- return {ok:true}
+ signal.throwIfAborted();
+ const packet=job.id;
+ return opening(packetKey(packet),async()=>{
+  const target=await ext.tabs.create({url:origin+'/#pdd-import-'+packet});
+  if(signal.aborted)return CargoProtocol.failure('cancelled');
+  const failure=await storeTemporary(packetKey(packet),{jobId:job.id,source:tab,time:Date.now(),tab:target.id,origin});
+  return failure||{ok:true}
+ })
 }
-async function handle(message,sender){
+async function handle(message,sender,signal){
+ signal.throwIfAborted();
+ if(message.type==='taobao-track')return lookupParcel(message,sender);
  if(sender.tab?.incognito)return;
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
-  // Install the one-shot intent in the same queue as the new tab's first read.
   const market=message.market||'pdd';
   if(!Object.hasOwn(CargoShops,market))return;
-  const target=await ext.tabs.create({url:CargoShops[market],active:true});
-  await storeTemporary(openKey(target.id),Date.now());
-  return true
+  return opening(market,async()=>{
+   const target=await ext.tabs.create({url:CargoShops[market],active:true});
+   await storeTemporary(openKey(target.id),Date.now());
+   return true
+  })
  }
  if(message.type==='dewu-target'||message.type==='dewu-transfer'){
   if(sender.frameId>0||sender.url?.split('#')[0]!==ext.runtime.getURL('dewu.html'))return;
@@ -147,7 +179,7 @@ async function handle(message,sender){
   if(message.type==='dewu-target'){
    // Report compatibility before selection data leaves the view. Recheck on submit.
    try{
-    const [{space}]=await Promise.all([planFor(origin,true),checkImport(origin,'dewu')]);
+    const [{space}]=await Promise.all([planFor(origin,true),checkImport(origin,'dewu',signal)]);
     return {origin,space}
    }catch(error){return {origin,error:error.message}}
   }
@@ -157,7 +189,10 @@ async function handle(message,sender){
      file.timeZone!=='Asia/Shanghai'||!Array.isArray(file.orders)||!file.orders.length||file.orders.length>100000)return;
   if(space&&(!/^[a-f0-9]{24}$/.test(space)||(await planFor(origin,true)).space!==space))
    return CargoProtocol.failure('space');
-  return deliverJob(tab,{id:crypto.randomUUID(),time:Date.now(),market:'dewu',origin,space,file},origin)
+  const current=message.requestId&&await jobFor(tab);
+  if(current?.market==='dewu'&&current.requestId===message.requestId&&current.space===space)
+   return deliverJob(tab,current,origin,signal);
+  return deliverJob(tab,{id:crypto.randomUUID(),requestId:message.requestId,time:Date.now(),market:'dewu',origin,space,file},origin,signal)
  }
  if(!sender.tab||sender.frameId!==0)return;
  const page=new URL(sender.url),tab=sender.tab.id;
@@ -174,14 +209,17 @@ async function handle(message,sender){
   const ids=Object.keys(plan.known).filter(id=>(market==='pdd'?/^\d{6}-\d{10,24}$/.test(id):
    id.startsWith(market==='1688'?'a8-':'tb-')&&/^[a-z0-9]{2}-[a-f0-9]{32}$/.test(id))&&(requested?requested.has(id):plan.known[id].refresh));
   if(!ids.length)return {empty:true};
-  const target=await ext.tabs.create({url:CargoShops[market]});
-  const failure=await storeTemporary(intentKey(target.id),{origin:page.origin,space:plan.space,ids,market,alias,time:Date.now()});
-  if(failure)return failure;
-  return {ok:true}
+  return opening(market,async()=>{
+   const target=await ext.tabs.create({url:CargoShops[market]});
+   const failure=await storeTemporary(intentKey(target.id),{origin:page.origin,space:plan.space,ids,market,alias,time:Date.now()});
+   if(failure)return failure;
+   return {ok:true}
+  })
  }
  if((message.type==='receive'||message.type==='saved')&&page.pathname==='/'){
   const id=message.packet;
   if(!/^[a-f0-9-]{36}$/.test(id))return;
+  await ready(packetKey(id));
   const packet=await read(packetKey(id));
   if(!packet||packet.tab!==tab||Date.now()-packet.time>=packetLifetime||
      page.origin!==packet.origin||page.origin!==await CargoServer.current())return;
@@ -189,7 +227,12 @@ async function handle(message,sender){
   if(job?.space&&job.space!==message.space)return {mismatch:true};
   if(job?.id!==packet.jobId)return;
   if(message.type==='saved'){
-   await memory.remove([jobKey(packet.source),intentKey(packet.source),packetKey(id)]);
+   const removed=await atomic(async()=>{
+    if((await read(jobKey(packet.source)))?.id!==packet.jobId)return false;
+    await memory.remove([jobKey(packet.source),intentKey(packet.source),packetKey(id)]);
+    return true
+   });
+   if(!removed)return;
    ext.tabs.sendMessage(packet.source,{type:'committed'}).catch(()=>{});
    return true
   }
@@ -204,6 +247,7 @@ async function handle(message,sender){
   return null
  }
  if(message.type==='intent'){
+  await ready(market);
   const opened=await read(openKey(tab));
   if(opened){
    await memory.remove(openKey(tab));
@@ -226,7 +270,7 @@ async function handle(message,sender){
  const key=jobKey(tab),job=await jobFor(tab);
  if(job&&(job.market||'pdd')!==market)return;
  if(message.type==='get')return job;
- if(message.type==='deliver'&&job?.rows.length)return deliverJob(tab,job,message.origin);
+ if(message.type==='deliver'&&job?.rows.length)return deliverJob(tab,job,message.origin,signal);
  if(message.type==='edit'){
   if(!job||job.id!==message.id)return false;
   await memory.remove(key);return true
@@ -251,24 +295,23 @@ async function handle(message,sender){
   return next
  }
 }
-// Complete the handoff before the new application tab asks for its rows.
-let tail=Promise.resolve();
-// Keep the reply channel open while storage or the network is pending.
+const work=createWorkQueue();
 ext.runtime.onMessage.addListener((message,sender,reply)=>{
- if(!CargoProtocol.accepts(message)){reply();return true}
- // A slow logistics response must not block other tabs or the transfer queue.
- if(message.type==='taobao-track'){
-  lookupParcel(message,sender).then(reply,()=>reply({error:'bridge'}));
-  return true
+ if(!CargoProtocol.accepts(message)||sender.tab?.incognito){reply();return true}
+ if(message.type==='cancel'){
+  if(sender.frameId>0||!['deliver','dewu-transfer','dewu-target','plan','taobao-track'].includes(message.operation)){reply(false);return true}
+  const tab=sender.tab?.id??message.tabId;
+  if(Number.isInteger(tab)&&sender.url)work.cancel(tab,sender.documentId||sender.url,message.operation);
+  reply(true);return true
  }
- // A read-only capability probe need not block other shops or packet delivery.
- const probe=message.type==='dewu-target';
- const result=probe?handle(message,sender):tail.then(()=>handle(message,sender));
- if(!probe)tail=result.catch(()=>{});
- result.then(reply,()=>reply(null));
+ const result=work.submit(message,sender,signal=>handle(message,sender,signal));
+ result.then(reply,()=>reply(message.type==='taobao-track'?{error:'bridge'}:null));
  return true
 });
-ext.tabs.onRemoved.addListener(id=>atomic(()=>sweep(id)).catch(()=>{}));
+ext.tabs.onRemoved.addListener(id=>{
+ work.cancel(id);
+ return atomic(()=>sweep(id)).catch(()=>{})
+});
 ext.runtime.onInstalled?.addListener(async({reason})=>{
  await CargoAccess.upgrade();
  if(reason==='install')await ext.runtime.openOptionsPage()

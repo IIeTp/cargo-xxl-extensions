@@ -382,7 +382,7 @@ const probe=async(url,options)=>{
  if(!online)throw Error('offline');
  return Response.json({service:'cargo-xxl',protocol:1})
 };
-vm.runInNewContext(source('protocol')+'\n'+source('server')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal});
+vm.runInNewContext(source('protocol')+'\n'+source('server')+'\n'+source('work')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal,AbortController});
 let root,navigations=0;
 function visit(content,rows,url=ordersUrl){
  const page=html(content),model=url===ordersUrl?pageSource(page,rows):null;
@@ -827,7 +827,7 @@ console.log('PASS: auto-selection, exact app requests, source statuses, order id
   assert.equal(path,'/api/pdd');assert.equal(opts.headers['X-Cargo-Space'],ownerSpace);
   return Response.json(plan.known)
  };
- await vm.runInNewContext(source('protocol')+'\n'+source('deliver'),{document:app.document,Event:app.window.Event,location:new URL(server+'/#orders'),browser:bridge,fetch:load});
+ await vm.runInNewContext(source('protocol')+'\n'+source('deliver'),{document:app.document,Event:app.window.Event,location:new URL(server+'/#orders'),browser:bridge,fetch:load,AbortSignal});
  const prepared=await channel(onRequest)({type:'cargo-plan',origin:server});
  assert.equal(prepared.space,ownerSpace);
  assert.equal(prepared.known[second.orderSn].refresh,true);

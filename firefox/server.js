@@ -23,12 +23,12 @@ const CargoServer=(()=>{
  }
  const pattern=origin=>{const url=new URL(origin);return url.protocol+'//'+url.hostname+'/*'};
  const access=origin=>({origins:[pattern(origin)]});
- async function check(origin){
+ async function check(origin,signal=undefined){
   if(!await ext.permissions.contains(access(origin)))throw Error('В настройках расширения разреши доступ к серверу.');
   let response;
   try{
    response=await fetch(origin+'/api/health',{cache:'no-store',redirect:'error',credentials:'omit',
-    referrerPolicy:'no-referrer',signal:AbortSignal.timeout(4500)})
+    referrerPolicy:'no-referrer',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(4500)]):AbortSignal.timeout(4500)})
   }catch{throw Error('Нет связи. Проверь адрес и запусти сервер Cargo XXL.')}
   if(!response.ok||!response.headers.get('content-type')?.startsWith('application/json')){
    throw Error('Сервер не подтвердил подключение. Проверь адрес и версию Cargo XXL.')

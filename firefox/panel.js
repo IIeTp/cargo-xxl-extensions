@@ -9,7 +9,15 @@
  const readList=(known=plan?.known)=>adapter.read(shopAccount,importFile,known);
  const $=document.createElement.bind(document),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const ext=typeof browser==='undefined'?chrome:browser;
- const tell=(type,data={})=>CargoProtocol.send(ext.runtime,type,data);
+ const pendingCalls=new Set();
+ const cancel=operation=>{
+  if(pendingCalls.has(operation))CargoProtocol.send(ext.runtime,'cancel',{operation}).catch(()=>{})
+ };
+ async function tell(type,data={}){
+  if(!['plan','taobao-track','deliver'].includes(type))return CargoProtocol.send(ext.runtime,type,data);
+  pendingCalls.add(type);
+  try{return await CargoProtocol.send(ext.runtime,type,data)}finally{pendingCalls.delete(type)}
+ }
  const host=$('div'),root=host.attachShadow({mode:'closed'}),style=$('style'),panel=$('section');
  panel.lang='ru';panel.setAttribute('aria-label','Cargo XXL');
  style.textContent=CargoPanelStyle.css;
@@ -80,6 +88,7 @@
  }
 
  function compact(){
+  for(const operation of pendingCalls)cancel(operation);
   ++loadToken;restorePage();seenCards.clear();
   // Release DOM snapshots. A minimized panel keeps its explicit user choices and file.
   mount();panel.className='mini';
@@ -525,14 +534,15 @@
   progress.setAttribute('aria-label','Получение треков');
   const failures=[];
   let checked=0,consecutive=0;
-  async function cancel(){
+  async function stopTracks(){
+   cancel('taobao-track');
    if(token!==loadToken)return;
    const end=++loadToken,snapshot=await readList();
    if(end!==loadToken)return;
    snapshot.issues.push(...failures);
    choose('Сбор остановлен. Найденные треки сохранены в списке.',snapshot)
   }
-  const stop=button('Остановить',cancel);
+  const stop=button('Остановить',stopTracks);
   panel.append(status,progress,stop);
   for(const [orderId,entries] of work){
    if(token!==loadToken)return;

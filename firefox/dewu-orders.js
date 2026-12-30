@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 function createDewuOrders(postSigned){
-  async function fetchOrders(options) {
+  async function fetchOrders(options, signal) {
     const input = options || {};
     const pageSize = input.pageSize === undefined ? 20 : Number(input.pageSize);
     const params = {
@@ -16,11 +16,11 @@ function createDewuOrders(postSigned){
     if (input.filterOption !== undefined && input.filterOption !== null) {
       params.filterOption = input.filterOption;
     }
-    const result = await postSigned('/api/v1/app/biz-aggregate/order/buyerOrderList/agg', params);
+    const result = await postSigned('/api/v1/app/biz-aggregate/order/buyerOrderList/agg', params, {signal});
     return { data: result.data, response: result.response, raw: result.raw };
   }
 
-  async function fetchDetail(subOrderNo) {
+  async function fetchDetail(subOrderNo, signal) {
     const params = {
       subOrderNo: subOrderNo == null ? '' : String(subOrderNo),
       viewVersion: 'V2',
@@ -33,16 +33,16 @@ function createDewuOrders(postSigned){
         preloadScene: '',
       },
     };
-    const result = await postSigned('/api/v1/app/order-biz/buyerAppOrderQuery/queryDetail', params);
+    const result = await postSigned('/api/v1/app/order-biz/buyerAppOrderQuery/queryDetail', params, {signal});
     return { data: result.data, response: result.response, raw: result.raw };
   }
 
-  async function fetchTrace(subOrderNo) {
+  async function fetchTrace(subOrderNo, signal) {
     const params = {
       subOrderNo: subOrderNo == null ? '' : String(subOrderNo),
       extInfo: { '564xuyuan': '0', zhuom593: '1' },
     };
-    const result = await postSigned('/api/v1/app/order-interface/trade/order/logistic/detail', params);
+    const result = await postSigned('/api/v1/app/order-interface/trade/order/logistic/detail', params, {signal});
     return { data: result.data, response: result.response, raw: result.raw };
   }
 

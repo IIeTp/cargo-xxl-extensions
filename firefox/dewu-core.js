@@ -1221,6 +1221,7 @@
       res = await global.fetch(APP_BASE + path, {
         method: 'POST',
         headers,
+        ...(opts.signal ? {signal: opts.signal} : {}),
         body: JSON.stringify(body),
       });
     } catch (cause) {

@@ -12,7 +12,8 @@
  * destination:[{},string],deliver:[{origin:string},TransferResult],receive:[{packet:string,space?:string},CargoRow[]|object|null],
  * saved:[{packet:string,space?:string},boolean],sync:[{plan:ImportPlan,market?:Shop,order?:string,alias?:string},TransferResult],
  * 'dewu-target':[{tabId?:number},{origin:string,space?:string,error?:string}],
- * 'dewu-transfer':[{tabId?:number,origin:string,space?:string,file:object},TransferResult],
+ * cancel:[{operation:string,tabId?:number},boolean],
+ * 'dewu-transfer':[{tabId?:number,requestId?:string,origin:string,space?:string,file:object},TransferResult],
  * 'open-orders':[{market:Shop},boolean],'taobao-track':[{orderId:string},object],uiFont:[{},ArrayBuffer|null]}} CargoCalls
  */
 const CargoProtocol=(()=>{
@@ -20,7 +21,8 @@ const CargoProtocol=(()=>{
   get:{},put:{rows:'array',space:'?string',origin:'?string',delivery:'?object'},edit:{id:'string'},clear:{},plan:{},
   intent:{},destination:{},deliver:{origin:'string'},receive:{packet:'string',space:'?string'},saved:{packet:'string',space:'?string'},
   sync:{plan:'object',market:'?string',order:'?string',alias:'?string'},
-  'dewu-target':{tabId:'?number'},'dewu-transfer':{tabId:'?number',origin:'string',space:'?string',file:'object'},
+  'dewu-target':{tabId:'?number'},cancel:{operation:'string',tabId:'?number'},
+  'dewu-transfer':{tabId:'?number',requestId:'?string',origin:'string',space:'?string',file:'object'},
   'open-orders':{market:'?string'},'taobao-track':{orderId:'string'},uiFont:{}
  };
  // Verify the shape at both ends. Sender, origin, shop and ownership checks stay in the receiver.

@@ -46,7 +46,7 @@ function mount(api,globals={}){
  let now=Date.now();
  const {Date:clock,...overrides}=globals;
  const context=vm.createContext({
-  document,window:win,chrome:{runtime:{}},CargoAccess:{active:async()=>true},URL,
+  document,window:win,crypto,AbortController,chrome:{runtime:{}},CargoAccess:{active:async()=>true},URL,
   Date:class extends Date{static now(){return clock?clock.now():now}},
   setTimeout:(fn,delay)=>setTimeout(fn,delay).unref(),clearTimeout,
   ResizeObserver:class{observe(){} unobserve(){} disconnect(){}},
@@ -536,6 +536,24 @@ const settle=async()=>{await tick();await tick()};
  await failing('captcha-close').onclick();
  assert.equal(failing('captcha').hidden,true);
  assert.equal(failing('fields').disabled,false);
+}
+
+{
+ const started=[],aborted=[];
+ const hold=(id,signal)=>new Promise((resolve,reject)=>{
+  started.push(id);
+  signal.addEventListener('abort',()=>{aborted.push(id);reject(signal.reason)},{once:true})
+ });
+ const get=mount({session:async()=>({}),fetchDetail:hold,fetchTrace:hold,
+  fetchOrders:async()=>({data:{orderList:[1,2,3,4].map(i=>({orderNo:'TEST-'+i,paid:true,payAmount:100,skuTitle:'Test'}))}})});
+ await tick();
+ get('select-all').checked=true;get('select-all').onchange();
+ assert.deepEqual(started,['TEST-1','TEST-2']);
+ get('clear').onclick();
+ await tick();
+ assert.deepEqual(aborted,started);
+ assert.equal(started.length,2,'cleared orders must not start queued requests');
+ console.log('PASS Dewu two independent orders in flight and cancellation before the next pair')
 }
 
 // Real BuyerOrderModel shape from the Dewu app.

@@ -365,40 +365,51 @@
  // A request belongs to an order, independently of whether it is on screen.
  const isCurrent=e=>entries.get(e.key)===e;
  const queue=new Set();
- let busy=false;
+ const running=new Map();
+ let pageRequest=null;
+ function stopChecks(){
+  for(const job of queue)finishJob(job,'idle');
+  queue.clear();
+  for(const request of running.values())request.abort()
+ }
  function nextJob(){
-  if(busy||orders.hidden||logout.disabled)return;
-  while(queue.size){
-   const job=queue.values().next().value,e=job.entry;
+  if(orders.hidden||logout.disabled)return;
+  // Parallelize different orders. Keep the detail/trace pair for a single order in sequence.
+  for(const job of queue){
+   if(running.size>=2)return;
+   const e=job.entry;
+   if(running.has(e))continue;
    queue.delete(job);
    if(job.state!=='queued')continue;
    if(!isCurrent(e)||(!job.manual&&!selected.has(e))){
     finishJob(job,'idle');continue
    }
-   busy=true;
-   runJob(job).finally(()=>{
-    busy=false;
+   const request=new AbortController();
+   running.set(e,request);
+   runJob(job,request.signal).finally(()=>{
+    running.delete(e);
+    if(job.resume&&isCurrent(e)&&selected.has(e))requestJob(job);
+    job.resume=false;
     nextJob()
-   });
-   return
+   })
   }
  }
  function finishJob(job,state){
   job.state=state;job.manual=false;
  }
- async function runJob(job){
+ async function runJob(job,signal){
   const e=job.entry;
   job.state='loading';paintJob(job);paint(e);updateBar();
   try{
-   const response=await (job.kind==='detail'?api.fetchDetail(job.id):api.fetchTrace(job.id));
-   if(!isCurrent(e)||orders.hidden)return;
+   const response=await (job.kind==='detail'?api.fetchDetail(job.id,signal):api.fetchTrace(job.id,signal));
+   if(signal.aborted||!isCurrent(e)||orders.hidden)return;
    const data=response?.data,ref=data?.basicOrderInfo?.subOrderNo;
    if(!data||typeof data!=='object'||Array.isArray(data)||present(ref)&&String(ref)!==job.id)throw Error('order');
    job.result=readResult(data,job.kind);
    job.response=response;finishJob(job,'done')
   }catch{
    job.result=null;
-   finishJob(job,'error')
+   finishJob(job,signal.aborted?'idle':'error')
   }finally{
    if(job.state==='loading')finishJob(job,'idle');
    if(isCurrent(e)){
@@ -409,11 +420,12 @@
     else updateBar()
    }
   }
-  if(queue.size)await new Promise(resolve=>setTimeout(resolve,350))
+  if(!signal.aborted&&queue.size)await new Promise(resolve=>setTimeout(resolve,350))
  }
  function requestJob(job,manual=false){
   if(job.state==='done')return;
   if(manual)job.manual=true;
+  if(job.state==='loading'&&running.get(job.entry)?.signal.aborted){job.resume=true;return}
   if(job.state==='loading'||job.state==='queued')return;
   job.state='queued';
   paintJob(job);queue.add(job)
@@ -501,6 +513,7 @@
    for(const job of e.jobs)requestJob(job)
   }else{
    selected.delete(e);
+   if(!e.jobs.some(job=>job.manual&&job.state==='loading'))running.get(e)?.abort();
    for(const job of e.jobs)if(job.state==='queued'&&!job.manual){
     queue.delete(job);
     finishJob(job,'idle')
@@ -827,8 +840,7 @@
   if(openEntry?.dialog?.open)openEntry.dialog.close();
   if(review.open)review.close();
   $('hint').hidden=true;
-  for(const job of queue)finishJob(job,'idle');
-  queue.clear();
+  stopChecks();
   gallery.clear();cursors.clear();
   lastId=communityLastId='';hasNext=pageError=false;emptyPages=0;
   entries.clear();selection.clear();onlyPicked=false;visible=[];
@@ -850,7 +862,7 @@
  document.addEventListener('visibilitychange',planNextPage);
  async function loadOrders(append=false){
   if(orders.hidden||loadingPage||append&&!hasNext)return;
-  const version=ordersVersion;
+  const version=ordersVersion,request=pageRequest=new AbortController();
   loadingPage=true;loadingFirst=!append;pageError=false;
   refresh.disabled=true;prepare.disabled=loadingFirst||!entries.size;
   retryPage.hidden=true;orderError.textContent='';
@@ -858,7 +870,8 @@
   list.setAttribute('aria-busy','true');
   try{
    const cursor={lastId:append?lastId:'',communityLastId:append?communityLastId:''};
-   const {data}=await api.fetchOrders(cursor);
+   const {data}=await api.fetchOrders(cursor,request.signal);
+   if(request.signal.aborted)return;
    if(version!==ordersVersion)return;
    if(!Array.isArray(data?.orderList))throw Error('Missing order list');
    const page=new Map();
@@ -886,11 +899,12 @@
    }
    applyFilters();nextJob()
   }catch{
-   if(version!==ordersVersion)return;
+   if(version!==ordersVersion||request.signal.aborted)return;
    pageError=true;retryAppend=append;retryPage.hidden=false;
    orderError.textContent=append?'Не удалось загрузить следующие заказы. Уже загруженные остались в списке.':
     'Не удалось загрузить заказы. Попробуйте ещё раз.'
   }finally{
+   if(pageRequest===request)pageRequest=null;
    if(version===ordersVersion){
     loadingFirst=loadingPage=refresh.disabled=false;
     pending.hidden=true;prepare.disabled=!entries.size;
@@ -912,7 +926,7 @@
   try{
    await api.logout();
    hideCaptcha();
-   ++ordersVersion;loadingFirst=loadingPage=false;
+   pageRequest?.abort();++ordersVersion;loadingFirst=loadingPage=false;
    clearOrders();search.value='';activeFilter='all';orderStatus.textContent='';refresh.disabled=false;list.setAttribute('aria-busy','false');
    orders.hidden=logout.hidden=true;
    login.hidden=fields.disabled=false;
@@ -939,8 +953,9 @@
  const permissions=(globalThis.browser||globalThis.chrome)?.permissions;
  permissions?.onRemoved?.addListener(async()=>{
   if(!await CargoAccess.active('dewu').catch(()=>false)){
-   clearCredentials();clearOrders();await api.logout().catch(()=>{});location.reload()
+   ++ordersVersion;pageRequest?.abort();clearCredentials();clearOrders();await api.logout().catch(()=>{});location.reload()
   }
  });
+ window.addEventListener('pagehide',()=>{pageRequest?.abort();stopChecks()});
  start()
 })();

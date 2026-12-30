@@ -24,7 +24,7 @@ module.exports=async function verifyTransfer(file){
   assert.equal(target,server+'/api/health');assert.equal(opts.credentials,'omit');assert.ok(!opts.body);requests++;
   return Response.json({service:'cargo-xxl',protocol:1,...(version>=27?{imports:['dewu']}:{})})
  };
- vm.runInNewContext(read('protocol.js')+'\n'+read('server.js')+'\n'+read('background.js'),{browser:ext,URL,AbortSignal,crypto,fetch});
+ vm.runInNewContext(read('protocol.js')+'\n'+read('server.js')+'\n'+read('work.js')+'\n'+read('background.js'),{browser:ext,URL,AbortSignal,AbortController,crypto,fetch});
  const call=(m,s=source)=>new Promise(resolve=>listener(m,s,resolve));
  for(const sender of [source,{url},{url,frameId:0}]){
   const t=await call({type:'dewu-target',tabId:9},sender);assert.equal(t.origin,server);assert.equal(t.space,id)

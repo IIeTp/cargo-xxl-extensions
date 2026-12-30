@@ -1,6 +1,7 @@
 import globals from 'globals';
 const imports={
- 'background':'ext CargoProtocol CargoServer cargoShop taobaoLogistics CargoShops openKey CargoAccess',
+ 'work':'CargoProtocol',
+ 'background':'createWorkQueue ext CargoProtocol CargoServer cargoShop taobaoLogistics CargoShops openKey CargoAccess',
  'deliver':'CargoProtocol','dewu-core':'createDewuStorage createDewuOrders','dewu-transfer':'CargoProtocol',
  'dewu-view':'DewuModel','dewu':'DewuModel createDewuView createDewuSelection createDewuTransfer createDewuWindow CargoAccess',
  'market-page':'CargoTaobao Cargo1688','market-pages':'CargoMarket','market':'CargoTaobao Cargo1688',

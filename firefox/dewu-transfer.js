@@ -5,7 +5,7 @@ function createDewuTransfer(snapshot){
  const {runtime}=extension;
  const get=name=>document.getElementById('dewu-'+name);
  const dialog=get('review'),send=get('transfer'),download=get('download'),note=get('review-note');
- let revision=0,target=null,busy=false,ready=false,sent=false;
+ let reviewId,owner,revision=0,target=null,busy=false,ready=false,sent=false;
  function enable(){
   send.disabled=!target||!ready||busy||sent;
   download.disabled=!ready;
@@ -18,10 +18,13 @@ function createDewuTransfer(snapshot){
  }
  async function start(){
   const rev=++revision;
+  reviewId=crypto.randomUUID();
   target=null;busy=false;sent=false;ready=false;enable();
   report('Проверяем адрес Cargo XXL…');
   try{
    const tabId=(await extension.tabs?.getCurrent?.())?.id;
+   if(rev!==revision)return;
+   owner=tabId;
    const next=await CargoProtocol.send(runtime,'dewu-target',{tabId});
    if(rev!==revision||!dialog.open)return;
    if(!next?.origin)throw Error();
@@ -40,7 +43,7 @@ function createDewuTransfer(snapshot){
   try{
    const file=snapshot();
    if(!file.orders.length)throw Error();
-   const response=await CargoProtocol.send(runtime,'dewu-transfer',{origin:target.origin,space:target.space,tabId:target.tabId,file});
+   const response=await CargoProtocol.send(runtime,'dewu-transfer',{requestId:reviewId,origin:target.origin,space:target.space,tabId:target.tabId,file});
    if(rev!==revision)return;
    if(response?.changed){target=null;report('Сервер изменился. Вернись к выбору и снова открой предпросмотр.','error')}
    else if(response?.error)report(response.error,'error');
@@ -62,6 +65,11 @@ function createDewuTransfer(snapshot){
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
  };
- dialog.addEventListener('close',()=>{revision++;target=null;ready=false;enable()});
+ dialog.addEventListener('close',()=>{
+  if(runtime?.sendMessage&&(busy||!target))CargoProtocol.send(runtime,'cancel',{
+   operation:busy?'dewu-transfer':'dewu-target',tabId:owner
+  }).catch(()=>{});
+  revision++;target=null;ready=false;enable()
+ });
  return {start,ready(value){if(value!==ready){ready=value;enable()}}}
 }

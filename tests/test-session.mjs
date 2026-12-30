@@ -25,7 +25,9 @@ const api={
  permissions:{contains:async()=>true},
  tabs:{sendMessage:async()=>{},onRemoved:on('close'),create:async()=>({id:++nextTab})}
 };
-const boot=()=>vm.runInNewContext(scripts,{browser:api,URL,crypto,Date:{now:()=>now},AbortSignal,fetch:async()=>Response.json({service:'cargo-xxl',protocol:1})});
+const healthy=()=>Response.json({service:'cargo-xxl',protocol:1});
+let probe=async()=>healthy();
+const boot=()=>vm.runInNewContext(scripts,{browser:api,URL,crypto,Date:{now:()=>now},AbortSignal,AbortController,fetch:(...args)=>probe(...args)});
 const send=(id,type,extra={},url='https://mobile.yangkeduo.com/orders.html')=>new Promise(resolve=>{
  assert.equal(listen.message({type,...extra},{tab:{id},url,frameId:0},resolve),true)
 });
@@ -71,3 +73,56 @@ for(const [key,p] of packets){
 }
 assert.deepEqual(stored,{});
 console.log('PASS session expiry, restart, quota recovery, non-quota errors, independent drafts and packet alarms');
+session.QUOTA_BYTES=100000;
+const turn=()=>new Promise(resolve=>setImmediate(resolve));
+for(let id=100;id<110;id++)await send(id,'put',{rows:[{id:String(id)}]});
+let started=0,stopped=0,peak=0,active=0;
+const held=[];
+probe=async(_,options)=>{
+ started++;peak=Math.max(peak,++active);
+ await new Promise(resolve=>{
+  held.push(resolve);
+  options.signal.addEventListener('abort',()=>{stopped++;resolve()},{once:true})
+ });
+ --active;
+ options.signal.throwIfAborted();
+ return healthy()
+};
+const slow=send(100,'deliver',{origin});
+await turn();
+assert.equal(started,1);
+const also=send(100,'deliver',{origin});
+let seen=false;
+const other=send(101,'get').then(j=>{seen=j?.rows[0].id==='101'});
+await turn();
+assert.ok(seen,'unrelated tab must not wait behind network');
+const concurrent=Array.from({length:8},(_,i)=>send(101+i,'deliver',{origin}));
+await turn();
+assert.equal(started,4,'independent transfers use four network slots');
+await send(100,'cancel',{operation:'deliver'});
+assert.equal((await slow).code,'cancelled');
+assert.equal((await also).code,'cancelled');
+assert.equal(stopped,1);
+await listen.close(101);
+await turn();
+for(let i=0;i<5;i++){for(const release of held.splice(0))release();await turn()}
+await Promise.all([...concurrent,other]);
+assert.equal(peak,4);assert.equal(started,9);assert.equal(stopped,2);
+assert.ok(!stored['list-101']&&!Object.values(stored).some(p=>[100,101].includes(p.source)));
+assert.ok(stored['list-100'],'cancel preserves draft');
+probe=async()=>healthy();
+const n=nextTab;
+boot();
+assert.ok((await send(102,'deliver',{origin})).ok);
+assert.equal(nextTab,n,'a repeated transfer after restart reuses the pending packet');
+let arrival;
+api.tabs.create=async({url})=>{
+ const id=++nextTab;
+ arrival=send(id,'receive',{packet:new URL(url).hash.slice(12)},origin+'/');
+ await turn();
+ return {id}
+};
+const double=await Promise.all([send(109,'deliver',{origin}),send(109,'deliver',{origin})]);
+assert.ok(double.every(r=>r.ok));assert.equal(nextTab,n+1);
+assert.equal((await arrival)[0].id,'109','recipient racing tab creation waits for the packet');
+console.log('PASS multiplex: idle tab, four network slots, cancellation, close, deduplication and early receipt');

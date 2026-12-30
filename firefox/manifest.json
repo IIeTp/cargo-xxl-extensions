@@ -55,6 +55,7 @@
       "server.js",
       "access.js",
       "taobao-logistics.js",
+      "work.js",
       "background.js"
     ]
   },
