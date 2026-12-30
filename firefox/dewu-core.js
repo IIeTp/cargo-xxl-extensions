@@ -1,7 +1,6 @@
 'use strict';
 (function (global) {
   const APP_BASE = 'https://app.dewu.com';
-  const STORAGE_KEY = 'dewuSession';
   const APP_VERSION = '6.7.0';
   const ANDROID_VERSION = '13';
   const CLOUD_PIX_VERSION = '1.3.6.261202';
@@ -942,7 +941,7 @@
     return digest + captchaState.cpshappyFlagB.toString(16) + '1';
   }
 
-  const {storageGet,storageSet,storageRemove}=createDewuStorage(global);
+  const loginStore = createDewuStorage(global);
   const memory = {
     token: '',
     user: null,
@@ -961,16 +960,7 @@
   };
   const captchaState = memory;
 
-  async function readStoredSession() {
-    try {
-      const value = await storageGet(STORAGE_KEY);
-      if (!value || typeof value !== 'object') return null;
-      if (typeof value.token !== 'string' || !value.token) return null;
-      return { user: value.user == null ? null : value.user, token: value.token };
-    } catch (_) {
-      return null;
-    }
-  }
+  const readStoredSession = loginStore.read;
   async function currentToken() {
     const stored = await readStoredSession();
     if (stored && stored.token) {
@@ -1200,12 +1190,21 @@
   }
 
   async function storeLoginSession(user, token) {
-    const uid = user?.userId ?? user?.id ?? user?.userid;
-    const profile = typeof uid === 'string' || typeof uid === 'number' ? {userId:uid} : null;
-    await storageSet(STORAGE_KEY, { user: profile, token });
-    memory.token = token;
-    memory.user = profile;
-    if (token) memory.captchaLtoken = token;
+    const saved = await loginStore.save(user, token);
+    memory.token = saved.token;
+    memory.user = saved.user;
+    memory.captchaLtoken = saved.token;
+  }
+
+  // Limit expiry handling to authenticated order requests. Other service errors are retryable.
+  const rejectionCodes = new Set(['401', 'SESSION_EXPIRED', 'TOKEN_EXPIRED', 'LOGIN_EXPIRED', 'NOT_LOGGED_IN']);
+  function sessionRejected(res, raw) {
+    if (res.status === 401) return true;
+    if ((!responseIsHttpOk(res) && res.status !== 403) || !raw || typeof raw !== 'object') return false;
+    if ([raw.status, raw.code].some(value => rejectionCodes.has(String(value)))) return true;
+    if (Number(raw.status) === 200) return false;
+    const reason = raw.msg || raw.message;
+    return typeof reason === 'string' && /登录(?:状态)?已?(?:失效|过期)|请重新登录/.test(reason);
   }
 
   async function postSigned(path, params, options) {
@@ -1233,7 +1232,15 @@
     const raw = parsed.raw;
     const httpOk = responseIsHttpOk(res);
     const businessBad = raw && typeof raw === 'object' && raw.status !== undefined && Number(raw.status) !== 200;
-    if (!httpOk || businessBad) throw errorFromResponse(res, raw, parsed.text, 'Dewu request failed');
+    const expired = token && opts.token === undefined && sessionRejected(res, raw);
+    if (!httpOk || businessBad || expired) {
+      const error = errorFromResponse(res, raw, parsed.text, 'Dewu request failed');
+      if (expired && !error.captcha && await loginStore.remove(token)) {
+        clearAccount();
+        error.sessionExpired = true;
+      }
+      throw error;
+    }
     const data = raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'data') ? raw.data : undefined;
     return { data, response: res, raw, body, networkMs };
   }
@@ -1488,12 +1495,23 @@
     return await readStoredSession();
   }
 
-  async function logout() {
+  function clearAccount() {
     memory.token = '';
     memory.user = null;
     memory.captchaLtoken = '';
     memory.captchaUserId = '';
-    await storageRemove(STORAGE_KEY);
+  }
+
+  function onSessionEnded(notify) {
+    loginStore.onEnded(replaced => {
+      clearAccount();
+      notify(replaced);
+    });
+  }
+
+  async function logout() {
+    await loginStore.remove();
+    clearAccount();
   }
 
   const {fetchOrders,fetchDetail,fetchTrace}=createDewuOrders(postSigned);
@@ -1578,6 +1596,7 @@
     sendCaptcha: sendCaptcha,
     session: session,
     logout: logout,
+    onSessionEnded: onSessionEnded,
     sanwa: {
       encryptPhone: encryptLoginPhone,
       makeState: makeSanwaState36,

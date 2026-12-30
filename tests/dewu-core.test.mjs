@@ -22,8 +22,7 @@ function makeResponse(status, payload, ok = status >= 200 && status < 300, heade
   return response;
 }
 
-function loadCore(fetchImpl) {
-  const store = new Map();
+function loadCore(fetchImpl, store = new Map()) {
   const area = {
     get: async (key) => (store.has(key) ? { [key]: store.get(key) } : {}),
     set: async (values) => { for (const [key, value] of Object.entries(values)) store.set(key, value); },
@@ -35,7 +34,7 @@ function loadCore(fetchImpl) {
     TextDecoder,
     Date,
     fetch: fetchImpl,
-    browser: { storage: { session: area } },
+    browser: { storage: { local: area } },
   };
   vm.createContext(context);
   vm.runInContext(coreSource, context);
@@ -127,7 +126,50 @@ test('login encrypts phone, signs body, persists session and builds headers', as
   for (let i = 11; i < 16; i++) assert.equal(decrypted[i], 5);
 
   assert.equal(await api.session().then((s) => s.token), 'token-123');
-  assert.deepEqual(plain(store.get('dewuSession')), {token:'token-123',user:{userId:'u1'}});
+  assert.deepEqual(plain(store.get('dewuLogin')), {token:'token-123',user:{userId:'u1'}});
+});
+
+test('a fresh context restores only the minimal Dewu account and logout persists', async () => {
+  const first = loadCore(async () => makeResponse(200, {
+    status:200, data:{loginInfo:{loginToken:'test-session'},userInfo:{userId:24,profile:'excluded',phone:'excluded'}}
+  }));
+  await first.api.loginWithCode({phone:'00000000000',code:'000000'});
+  const next = loadCore(undefined, first.store);
+  assert.deepEqual(plain(await next.api.session()), {token:'test-session',user:{userId:24}});
+  assert.equal(first.store.size, 1);
+  assert.ok(!JSON.stringify([...first.store]).includes('excluded'));
+  await next.api.logout();
+  assert.equal(await loadCore(undefined, first.store).api.session(), null);
+});
+
+test('only explicit expiry on order calls clears the matching account', async () => {
+  const retained = {token:'synthetic',user:{userId:24}};
+  for (const [status, payload, expire] of [
+    [401, '', true], [200,{status:401},true], [200,{code:'401'},true],
+    [200,{code:'SESSION_EXPIRED'},true], [200,{status:403,msg:'登录已过期，请重新登录'},true],
+    [403,{status:403,msg:'登录已失效'},true], [403,{status:403,msg:'Forbidden'},false], [429,{status:429},false],
+    [503,{code:401},false], [200,{status:485,msg:'需要验证'},false], [0,{},false]
+  ]) {
+    for (const method of ['fetchOrders','fetchDetail','fetchTrace']) {
+      const {api,store}=loadCore(async()=>{
+        if (!status) throw Error('offline');
+        return makeResponse(status,payload);
+      });
+      store.set('dewuLogin',retained);
+      await assert.rejects(api[method]('fixture'),error=>!!error.sessionExpired===expire);
+      assert.equal(!!await api.session(),!expire,method+' HTTP '+status);
+    }
+  }
+});
+
+test('a stale response cannot remove a newer login',async()=>{
+  const {api,store}=loadCore(async()=>{
+    store.set('dewuLogin',{token:'replacement',user:null});
+    return makeResponse(401,{});
+  });
+  store.set('dewuLogin',{token:'previous',user:null});
+  await assert.rejects(api.fetchOrders({}),err=>!err.sessionExpired);
+  assert.equal((await api.session()).token,'replacement');
 });
 
 test('HTTP 485 and nested captcha payloads produce structured errors', async () => {
@@ -164,7 +206,7 @@ test('orders, detail and trace sign requests and preserve response/raw', async (
     responses.push(response);
     return response;
   });
-  store.set('dewuSession', { token: 'token-xyz', user: { userId: 'u1' } });
+  store.set('dewuLogin', { token: 'token-xyz', user: { userId: 'u1' } });
 
   const orders = await api.fetchOrders({ lastId: 'prev', communityLastId: 'comm', pageSize: 20 });
   assert.equal(calls[0].url, 'https://app.dewu.com' + fixtures[0].url);
@@ -480,7 +522,7 @@ test('loginWithCode decrypts Sanwa response and persists session', async () => {
   assert.equal(result.raw.status, 200);
   assert.equal(typeof result.rawWire.data, 'string');
   assert.equal(await api.session().then((s) => s.token), 'synthetic-token');
-  assert.equal(store.get('dewuSession').token, 'synthetic-token');
+  assert.equal(store.get('dewuLogin').token, 'synthetic-token');
 });
 
 test('captcha failure, network failure and logout behave', async () => {
@@ -500,8 +542,8 @@ test('captcha failure, network failure and logout behave', async () => {
     return true;
   });
 
-  store.set('dewuSession', { token: 'old', user: { userId: 'u1' } });
+  store.set('dewuLogin', { token: 'old', user: { userId: 'u1' } });
   await api.logout();
   assert.equal(await api.session(), null);
-  assert.equal(store.has('dewuSession'), false);
+  assert.equal(store.has('dewuLogin'), false);
 });

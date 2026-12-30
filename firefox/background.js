@@ -1,6 +1,8 @@
 'use strict';
 // Order data and pending transfers only live in session memory.
 const memory=ext.storage.session;
+// Only extension pages and the background need local settings and the saved Dewu account.
+ext.storage.local?.setAccessLevel?.({accessLevel:'TRUSTED_CONTEXTS'});
 const jobKey=id=>'list-'+id,packetKey=id=>'packet-'+id;
 const read=async key=>(await memory.get(key))[key];
 const lifetime=45*60*1000;

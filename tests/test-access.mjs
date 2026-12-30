@@ -9,6 +9,8 @@ assert.deepEqual(manifest.content_scripts.map(s=>s.js),[['protocol.js','deliver.
 const scripts=new Map(),origins=new Set(),phone='personallyIdentifyingInfo',data=new Set();
 let allow=false;
 const disk={server:'https://cargo.example',dewuSession:{user:{userId:1,extra:'old'}}};
+const login={token:'test-session',user:{userId:1}};
+disk.dewuLogin=login;
 const memory={dewuSession:{user:{userId:1}}};
 const browser={
  runtime:{getManifest:()=>manifest,getURL:f=>f},tabs:{query:async()=>[]},
@@ -34,7 +36,7 @@ const browser={
  }
 };
 const access=vm.runInNewContext(read('access.js')+';CargoAccess',{browser,fetch:async f=>Response.json(JSON.parse(read(f)))});
-await access.upgrade();assert.deepEqual(disk,{server:'https://cargo.example'});
+await access.upgrade();assert.deepEqual(disk,{server:'https://cargo.example',dewuLogin:login});
 assert.equal(await access.requestPhone(),false);
 assert.equal(await access.enable('pdd'),false);assert.equal(scripts.size,0);
 allow=true;
@@ -47,6 +49,7 @@ assert.ok(await access.enable('dewu'));
 data.delete(phone);
 await access.onRemoved({data_collection:[phone]});
 assert.equal(await access.active('dewu'),false);assert.equal(memory.dewuSession,undefined);
+assert.equal(disk.dewuLogin,undefined,'revocation clears the persistent Dewu login');
 assert.equal(await access.active('pdd'),true);
 await access.onRemoved({origins:[...origins]});
 assert.equal(scripts.size,0);

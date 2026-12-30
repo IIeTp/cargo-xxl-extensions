@@ -14,9 +14,15 @@
   if(area==='session'&&changes[profileKey])CargoProtocol.setMeasuring(changes[profileKey].newValue?.enabled)
  });
  async function loadData(operation,task){
-  const before=CargoProtocol.clock(),result=await task();
-  CargoProtocol.sample(extension.runtime,operation,CargoProtocol.clock()-before,result?.networkMs);
-  return result
+  const before=CargoProtocol.clock(),version=ordersVersion;
+  try{
+   const result=await task();
+   CargoProtocol.sample(extension.runtime,operation,CargoProtocol.clock()-before,result?.networkMs);
+   return result
+  }catch(error){
+   if(error?.sessionExpired&&version===ordersVersion)endSession();
+   throw error
+  }
  }
  const login=$('login'),fields=$('fields'),phone=$('phone'),code=$('code'),sendCode=$('send-code');
  const loginStatus=$('login-status'),loginError=$('login-error');
@@ -968,27 +974,37 @@
  }
  refresh.onclick=()=>loadOrders();
  retryPage.onclick=()=>loadOrders(retryAppend);
+ function endSession(message='Сессия Dewu завершена. Войдите снова.'){
+  hideCaptcha();
+  ++ordersVersion;pageRequest?.abort();loadingFirst=loadingPage=false;
+  clearOrders();search.value='';activeFilter='all';orderStatus.textContent=orderError.textContent='';
+  refresh.disabled=false;list.setAttribute('aria-busy','false');
+  orders.hidden=logout.hidden=true;
+  login.hidden=fields.disabled=false;clearCredentials();
+  loginError.textContent='';loginStatus.textContent=message;phone.focus()
+ }
  logout.onclick=async()=>{
   if(logout.disabled)return;
   logout.disabled=true;orderError.textContent='';
   try{
    await api.logout();
-   hideCaptcha();
-   pageRequest?.abort();++ordersVersion;loadingFirst=loadingPage=false;
-   clearOrders();search.value='';activeFilter='all';orderStatus.textContent='';refresh.disabled=false;list.setAttribute('aria-busy','false');
-   orders.hidden=logout.hidden=true;
-   login.hidden=fields.disabled=false;
-   clearCredentials();
-   loginStatus.textContent='Вы вышли из Dewu.';phone.focus()
+   endSession('Вы вышли из Dewu.')
   }catch{orderError.textContent='Не удалось выйти из Dewu. Попробуйте ещё раз.'}
   finally{logout.disabled=false;nextJob();planNextPage()}
  };
+ // Keep other open Dewu pages in step with a sign-out or a different account.
+ api?.onSessionEnded?.(replaced=>{
+  if(orders.hidden||logout.disabled)return;
+  if(replaced)location.reload();
+  else endSession()
+ });
  async function restoreSession(){
   try{
-   if(!api){loginError.textContent='Модуль Dewu недоступен. Проверьте установку расширения.';return}
-   if(await api.session()){await showOrders();return}
-  }catch{loginError.textContent='Не удалось проверить сохранённый вход. Попробуйте войти снова.'}
-  finally{loginStatus.textContent=''}
+   if(!api){loginStatus.textContent='';loginError.textContent='Модуль Dewu недоступен. Проверьте установку расширения.';return}
+   const saved=await api.session();
+   loginStatus.textContent='';
+   if(saved){await showOrders();return}
+  }catch{loginStatus.textContent='';loginError.textContent='Не удалось проверить сохранённый вход. Попробуйте войти снова.'}
   fields.disabled=false
  }
  async function start(){

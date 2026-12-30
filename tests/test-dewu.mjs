@@ -312,6 +312,24 @@ const settle=async()=>{await tick();await tick()};
  assert.match(unavailable('login-error').textContent,/недоступен/);
 }
 
+// The session can end at startup or later while looking up an order.
+{
+ const expired=()=>{throw Object.assign(Error('expired'),{sessionExpired:true})};
+ const get=mount({session:async()=>({}),fetchOrders:async()=>expired()});
+ await tick();
+ assert.equal(get('login').hidden,false);
+ assert.equal(get('fields').disabled,false);
+ assert.match(get('login-status').textContent,/Войдите снова/);
+ const active=mount({session:async()=>({}),fetchOrders:async()=>({data:{orderList:[{orderNo:'TEST',paid:true,payAmount:100,skuTitle:'Test'}]}}),fetchDetail:async()=>expired()});
+ await tick();
+ active('select-all').checked=true;active('select-all').onchange();
+ await tick();
+ assert.equal(active('login').hidden,false);
+ assert.equal(active('orders').hidden,true);
+ assert.equal(active('order-list').childElementCount,0);
+ assert.equal(active('order-list').getAttribute('aria-busy'),'false');
+}
+
 // Full login -> captcha -> refresh/verify failure -> verify success -> orders flow.
 {
   const calls=[];

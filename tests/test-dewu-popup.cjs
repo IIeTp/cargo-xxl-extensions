@@ -206,15 +206,16 @@ const json=body=>({
     session:containsCredential(JSON.stringify(sessionStorage)),
     storage:containsCredential(JSON.stringify(stored)),
     sessionData:(await chrome.storage.session.get('dewuSession')).dewuSession,
-    disk:stored.dewuSession
+    disk:stored.dewuLogin,legacy:stored.dewuSession
    }
   },{phone,code});
   assert.equal(leak.dom,false);
   assert.equal(leak.local,false);
   assert.equal(leak.session,false);
   assert.equal(leak.storage,false,'phone and SMS code must not be stored');
-  assert.equal(leak.disk,undefined);
-  assert.equal(leak.sessionData.token,'token-1');
+  assert.equal(leak.sessionData,undefined);
+  assert.equal(leak.legacy,undefined);
+  assert.deepEqual(leak.disk,{token:'token-1',user:{userId:'u1'}});
   assert.deepEqual(appRequests.map(({method,path})=>[method,path.split('/').at(-1)]),[
    ['POST','sendCaptcha'],
    ['POST','unionLogin'],

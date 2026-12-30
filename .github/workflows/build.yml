@@ -43,6 +43,7 @@ jobs:
           node tests/test-menu.mjs
           node tests/test-dewu.mjs
           node tests/test-dewu-popup.cjs
+          node tests/test-dewu-restart.mjs
           node tests/test-price.cjs
           node tests/test-popup.cjs
           node tests/test-parity.cjs

@@ -39,9 +39,11 @@ const CargoAccess=(()=>{
   return active(market)
  }
  async function detach(market){
+  if(market==='dewu')await Promise.all([
+   api.storage.local.remove('dewuLogin'),api.storage.session.remove('dewuSession')
+  ]);
   const current=await api.scripting.getRegisteredContentScripts({ids:ids(market)});
   if(current.length)await api.scripting.unregisterContentScripts({ids:current.map(s=>s.id)});
-  if(market==='dewu')await api.storage.session.remove('dewuSession');
   // Unregistering leaves previously injected scripts running until navigation.
   const tabs=await api.tabs.query({});
   await Promise.all(tabs.map(tab=>api.tabs.sendMessage(tab.id,{type:'shop-disabled',market}).catch(()=>{})))
