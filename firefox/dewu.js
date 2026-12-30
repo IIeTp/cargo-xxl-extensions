@@ -377,9 +377,10 @@
  const isCurrent=e=>entries.get(e.key)===e;
  const queue=new Set();
  const running=new Map();
- let pageRequest=null;
+ let pageRequest=null,checksPaused=false;
+ const pause=$('pause'),meter=$('check-meter'),pageWork=$('page-work'),stopPage=$('stop-page');
  function stopChecks(){
-  for(const job of queue)finishJob(job,'idle');
+  for(const job of queue){job.resume=false;finishJob(job,'idle')}
   queue.clear();
   for(const request of running.values())request.abort()
  }
@@ -389,7 +390,7 @@
   for(const job of queue){
    if(running.size>=2)return;
    const e=job.entry;
-   if(running.has(e))continue;
+   if(running.has(e)||checksPaused&&!job.manual)continue;
    queue.delete(job);
    if(job.state!=='queued')continue;
    if(!isCurrent(e)||(!job.manual&&!selected.has(e))){
@@ -399,7 +400,7 @@
    running.set(e,request);
    runJob(job,request.signal).finally(()=>{
     running.delete(e);
-    if(job.resume&&isCurrent(e)&&selected.has(e))requestJob(job);
+    if(job.resume&&!checksPaused&&isCurrent(e)&&selected.has(e))requestJob(job);
     job.resume=false;
     nextJob()
    })
@@ -434,7 +435,7 @@
   if(!signal.aborted&&queue.size)await new Promise(resolve=>setTimeout(resolve,350))
  }
  function requestJob(job,manual=false){
-  if(job.state==='done')return;
+  if(job.state==='done'||checksPaused&&!manual)return;
   if(manual)job.manual=true;
   if(job.state==='loading'&&running.get(job.entry)?.signal.aborted){job.resume=true;return}
   if(job.state==='loading'||job.state==='queued')return;
@@ -554,12 +555,16 @@
   prepare.disabled=!entries.size||loadingFirst;
   if(n)$('hint').hidden=true;
   updateReview();
-  if(!n)return;
+  if(!n){checksPaused=false;return}
   const {total,failed,tracked,settled}=selection.stats;
+  pause.hidden=meter.hidden=settled===n;
+  setText(pause,checksPaused?'Продолжить':'Приостановить');
+  pause.setAttribute('aria-label',checksPaused?'Продолжить проверку заказов':'Приостановить проверку заказов');
+  meter.max=n;meter.value=settled;
   setText($('total'),'Выбрано '+n+' · '+amount(total));
-  setText($('progress'),(settled<n?'Проверено '+settled+' из '+n+' · ':'')+'С треком '+tracked+' из '+n+
+  setText($('progress'),(checksPaused?'Пауза · ':'')+(settled<n?'Проверено '+settled+' из '+n+' · ':'')+'С треком '+tracked+' из '+n+
    (failed?' · Ошибок '+failed:''));
-  $('retry').hidden=failed===0;
+  $('retry').hidden=checksPaused||failed===0;
   setText(toggle,onlyPicked?'Ко всем':'Только выбранные');toggle.setAttribute('aria-pressed',String(onlyPicked))
  }
  function syncSelectAll(){
@@ -606,6 +611,16 @@
   gallery.setLayout(control.dataset.view);
   for(const b of orders.querySelectorAll('[data-view]'))b.setAttribute('aria-pressed',String(b===control))
  };
+ pause.onclick=()=>{
+  $('hint').hidden=true;
+  checksPaused=!checksPaused;
+  if(checksPaused)stopChecks();
+  for(const e of selected){
+   if(!checksPaused)for(const job of e.jobs)if(job.state!=='error')requestJob(job);
+   paint(e)
+  }
+  updateBar();nextJob()
+ };
  pickAll.onchange=()=>pickMany(visible,pickAll.checked);
  $('clear').onclick=()=>pickMany([...selected],false);
  $('retry').onclick=()=>{
@@ -620,6 +635,7 @@
   if(onlyPicked){activeFilter='all';search.value=''}
   applyFilters()
  };
+ let reviewAnchor;
  const review=$('review'),prepare=$('import');
  const transfer=createDewuTransfer(selection.snapshot);
  function reviewText(e){
@@ -660,8 +676,14 @@
     'В этом списке нет оплаченных заказов для импорта. Измените фильтр или поиск.';
    hint.hidden=false;(pickAll.disabled?search:pickAll).focus();return
   }
+  if(checksPaused){
+   const hint=$('hint');
+   hint.textContent='Проверка приостановлена. Нажми «Продолжить», чтобы подготовить выбранные заказы к импорту.';
+   hint.hidden=false;pause.focus();return
+  }
   const rows=[...selected],{total}=selection.stats;
   $('review-total').textContent='Заказов '+selected.size+' · '+amount(total);
+  reviewAnchor=document.activeElement;
   review.showModal();review.scrollTop=0;transfer.start(selectionStart);reviewWindow.set(rows);updateReview();
   document.documentElement.classList.add('dw-modal');
   window.history.pushState({dwReview:true},'')
@@ -676,7 +698,9 @@
  review.onclick=ev=>{if(ev.target===review)leaveReview()};
  review.onclose=()=>{
   document.documentElement.classList.remove('dw-modal');
-  reviewWindow.clear();gallery.invalidate();planNextPage()
+  reviewWindow.clear();gallery.invalidate();planNextPage();
+  if(reviewAnchor?.isConnected)reviewAnchor.focus({preventScroll:true});
+  reviewAnchor=null
  };
  function openOrder(e){
   if(openEntry||review.open)return;
@@ -697,6 +721,7 @@
   openEntry.dialog.close()
  });
  function makeDialog(e,order,items,ids,created){
+  const returnTo=document.activeElement;
   const modal=e.dialog=node('dialog','','dw-dialog');
   const top=node('div','','dw-dialog-top'),title=node('h3',e.number?'Заказ № '+e.number:'Заказ Dewu');
   const close=button('','dw-close','Закрыть');close.append(icon('close'));
@@ -746,6 +771,7 @@
    if(openEntry===e)openEntry=null;
    e.zoom(false);document.documentElement.classList.remove('dw-modal');
    modal.remove();
+   if(returnTo?.isConnected)returnTo.focus({preventScroll:true});
    for(const job of e.jobs)job.action=job.panel=null;
    e.dialog=e.delivery=e.selectAction=e.zoom=e.loadPhoto=null;
    gallery.invalidate();planNextPage()
@@ -857,7 +883,7 @@
   gallery.clear();cursors.clear();
   lastId=communityLastId='';hasNext=pageError=false;emptyPages=0;
   entries.clear();selection.clear();onlyPicked=false;visible=[];
-  retryPage.hidden=pending.hidden=orderStatus.hidden=true;
+  pageWork.hidden=stopPage.hidden=retryPage.hidden=pending.hidden=orderStatus.hidden=true;
   updateBar()
  }
  function canAppend(){
@@ -879,7 +905,16 @@
   loadingPage=true;loadingFirst=!append;pageError=false;
   refresh.disabled=true;prepare.disabled=loadingFirst||!entries.size;
   retryPage.hidden=true;orderError.textContent='';
-  orderStatus.hidden=true;pending.hidden=loadingFirst&&entries.size>0;
+  orderStatus.hidden=true;pending.hidden=false;
+  pending.textContent=append?'Загружаем следующие заказы…':'Загружаем заказы…';
+  stopPage.hidden=pageWork.hidden=false;
+  stopPage.onclick=()=>{
+   if(request!==pageRequest)return;
+   pageError=true;retryAppend=append;request.abort();
+   orderStatus.textContent='Загрузка остановлена. Уже загруженные заказы сохранены.';
+   orderStatus.hidden=retryPage.hidden=false;
+   retryPage.focus?.({preventScroll:true})
+  };
   list.setAttribute('aria-busy','true');
   try{
    const cursor={lastId:append?lastId:'',communityLastId:append?communityLastId:''};
@@ -920,7 +955,7 @@
    if(pageRequest===request)pageRequest=null;
    if(version===ordersVersion){
     loadingFirst=loadingPage=refresh.disabled=false;
-    pending.hidden=true;prepare.disabled=!entries.size;
+    stopPage.hidden=pageWork.hidden=pending.hidden=true;stopPage.onclick=null;prepare.disabled=!entries.size;
     list.setAttribute('aria-busy','false');
     planNextPage()
    }

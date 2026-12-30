@@ -379,6 +379,7 @@ const probe=async(url,options)=>{
  probes++;
  assert.equal(url,(server||'http://127.0.0.1:8777')+'/api/health');
  assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+ if(online==='hold')await new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true}));
  if(!online)throw Error('offline');
  return Response.json({service:'cargo-xxl',protocol:1})
 };
@@ -450,11 +451,20 @@ assert.equal(navigations,0);
 refreshed.model.xhr([snake(second)]);
 await press('Очистить и начать заново');await press('Выбрать все');await press('Собрать выбранные');
 assert.equal(probes,0);
+online='hold';
+const attempt=press('Передать в Cargo XXL');
+await wait(15);
+assert.ok(root.querySelector('progress[aria-label="Передача заказов"]'));
+await press('Остановить передачу');await attempt;
+assert.equal(created.length,0);
+assert.ok(memory['list-5']);
+assert.match(root.querySelector('section').textContent,/остановлена/i);
 online=false;
 await press('Передать в Cargo XXL');
 assert.equal(created.length,0);assert.match(root.textContent||root.querySelector('section').textContent,/Нет связи/);
+assert.ok(root.querySelector('section').textContent.includes('Настройки подключения'));
 online=true;
-await press('Передать в Cargo XXL');
+await press('Повторить передачу');
 assert.equal(navigations,0);
 assert.equal(created.length,1);
 const url=new URL(created[0]),packet=url.hash.slice('#pdd-import-'.length),request={type:'receive',packet};
@@ -657,7 +667,7 @@ assert.match(root.querySelector('section').textContent,/https:\/\/cargo.example:
 allowed=false;
 await press('Передать в Cargo XXL');assert.equal(created.length,count);
 allowed=true;
-await press('Передать в Cargo XXL');
+await press('Повторить передачу');
 assert.equal(created.length,count+1);
 assert.equal(registered[0].matches[0],'https://cargo.example/');
 const remote=new URL(created.at(-1)),packetId=remote.hash.slice('#pdd-import-'.length);

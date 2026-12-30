@@ -79,6 +79,12 @@
   };
   return btn
  }
+ function progressBar(label,max=0){
+  const progress=$('progress');
+  progress.setAttribute('aria-label',label);
+  if(max>0){progress.max=max;progress.value=0}
+  return progress
+ }
  function showError(text){
   let error=panel.querySelector('[role="alert"]');
   if(!error){
@@ -92,24 +98,35 @@
   panel.className='';panel.replaceChildren();panel.scrollTop=0
  }
 
- function compact(){
+ panel.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.defaultPrevented||!host.hasAttribute('data-expanded'))return;
+  event.preventDefault();event.stopPropagation();compact(true)
+ });
+ function compact(focus=false){
   for(const operation of pendingCalls)cancel(operation);
   ++loadToken;restorePage();seenCards.clear();
   // Release DOM snapshots. A minimized panel keeps its explicit user choices and file.
   mount();panel.className='mini';
-  panel.append(button('Cargo XXL',open,'','brand'))
+  const launcher=button('Cargo XXL',open,'','brand');
+  launcher.setAttribute('aria-expanded','false');
+  panel.append(launcher);
+  if(focus)launcher.focus?.({preventScroll:true})
  }
  function heading(title,allowRefresh=false){
+  const hadFocus=!!root.activeElement;
   mount();host.setAttribute('data-expanded','');
   const head=node('header'),intro=node('div','','title'),words=node('div'),tools=node('div','','commands');
-  words.append(node('h2','Cargo XXL'),node('small',title));
+  const h=node('h2','Cargo XXL');
+  h.tabIndex=-1;h.setAttribute('aria-label','Cargo XXL · '+title);
+  words.append(h,node('small',title));
   intro.append(icon('brand'),words);
   if(allowRefresh)tools.append(button('Обновить',()=>{
    if(market){importFile=null;CargoPages.reset()}
    return refresh()
   },'icon','refresh'));
-  tools.append(button('Свернуть',compact,'icon','minimize'));
-  head.append(intro,tools);panel.append(head)
+  tools.append(button('Свернуть',()=>compact(true),'icon','minimize'));
+  head.append(intro,tools);panel.append(head);
+  if(hadFocus)h.focus({preventScroll:true})
  }
  const price=n=>(n/100).toFixed(2).replace('.',',')+' ¥';
  function download(rows){
@@ -145,7 +162,16 @@
  }
  async function refresh(draft=null){
   const token=loadToken;
-  const next=await tell('plan');
+  if(!host.hasAttribute('data-expanded'))heading('Заказы '+shopName);
+  const pending=node('p','Сверяю заказы с Cargo XXL…');
+  pending.setAttribute('role','status');
+  const progress=progressBar('Сверка с Cargo XXL');
+  const stop=button('Остановить сверку',()=>{
+   cancel('plan');compact(true)
+  });
+  panel.append(pending,progress,stop);
+  let next;
+  try{next=await tell('plan')}finally{progress.remove();pending.remove();stop.remove()}
   if(token!==loadToken)return;
   if(draft&&(next?.blocked||draft.space&&(draft.space!==next?.space||draft.origin!==next?.origin))){
    showError('Войди в исходный аккаунт Cargo XXL и повтори.');return
@@ -233,8 +259,8 @@
   const token=++loadToken;
   scrollBeforeSearch=window.scrollY;
   heading('Поиск заказов · '+periodLabel());
-  const status=node('p','Читаю покупки…'),progress=$('progress');
-  status.setAttribute('role','status');progress.setAttribute('aria-label','Поиск заказов');
+  const status=node('p','Читаю покупки…'),progress=progressBar('Поиск заказов');
+  status.setAttribute('role','status');
   function finish(note,snapshot){
    if(loadToken!==token)return;
    restorePage();choose(note,snapshot)
@@ -315,11 +341,13 @@
    const end=++loadToken,snapshot=await readList();
    if(end===loadToken)choose(note,snapshot)
   }
-  panel.append(status,button('Остановить',()=>finish('Загрузка остановлена.')));
+  const progress=progressBar('Поиск заказов');
+  panel.append(status,progress,button('Остановить',()=>finish('Загрузка остановлена.')));
   const note=await CargoPages.collect(shopAccount,readCurrent,active,(pages,count,total,cards)=>{
    for(const {ready} of cards){
     if(ready&&(!requested||requested.has(ready.id))&&inRange(ready.date.slice(0,10)))found.add(ready.id)
    }
+   if(total>0){progress.max=total;progress.value=Math.min(total,count)}
    status.textContent='Страниц · '+pages+' · Заказов · '+count+(total?' из '+total:'')+' · Найдено позиций · '+found.size
   }).catch(()=> 'Не удалось прочитать следующую страницу.');
   await finish(note)
@@ -506,12 +534,14 @@
    const end=++loadToken,snapshot=await readList();
    if(end===loadToken)choose('',snapshot)
   }
-  panel.append(status,node('small','Открой сведения о доставке в текущем списке 1688. Перевозчик привяжется только при совпадении полного трека.'),button('Готово',finish,'primary'));
+  const progress=progressBar('Сведения о доставке');
+  panel.append(status,progress,node('small','Открой сведения о доставке в текущем списке 1688. Перевозчик привяжется только при совпадении полного трека.'),button('Готово',finish,'primary'));
   while(token===loadToken){
    const {cards}=await readCurrent();
    if(token!==loadToken)return;
    const tracked=cards.filter(c=>c.ready.tracking);
    const count=tracked.filter(c=>c.ready.carrier).length;
+   if(tracked.length){progress.max=tracked.length;progress.value=count}
    status.textContent='Перевозчик указан · '+count+' из '+tracked.length;
    if(tracked.length&&count===tracked.length)return finish();
    await sleep(900)
@@ -538,9 +568,8 @@
    timeout:'Taobao не ответил вовремя.',mismatch:'Номер заказа или трек не совпадает.',
    empty:'Taobao не указал трек.',ambiguous:'Проверь состав посылок.',failed:'Taobao не подтвердил данные доставки.'};
   heading('Доставка Taobao');
-  const status=node('p'),progress=$('progress');
-  status.setAttribute('role','status');progress.max=work.length;
-  progress.setAttribute('aria-label','Получение треков');
+  const status=node('p'),progress=progressBar('Получение треков',work.length);
+  status.setAttribute('role','status');
   const failures=[];
   let checked=0,consecutive=0;
   async function stopTracks(){
@@ -704,19 +733,35 @@
   }else if(tracks<purchases.length)panel.append(node('p','Треки можно обновить позже из Cargo XXL.'));
   panel.append(node('p','Проверь покупки и назначь получателей в Cargo XXL. Заказы сохранятся после подтверждения.'));
   const destination=node('p','Сервер · '+origin,'destination'),notice=node('p');
-  notice.setAttribute('role','status');notice.hidden=true;
+  notice.setAttribute('role','status');notice.setAttribute('aria-atomic','true');notice.hidden=true;
+  const settings=button('Настройки подключения',()=>tell('settings'),'plain');
+  settings.hidden=true;
   const transfer=button('Передать в Cargo XXL',async()=>{
+   settings.hidden=true;
    notice.hidden=false;notice.className='notice';notice.textContent='Проверяю подключение…';
+   const stop=button('Остановить передачу',()=>cancel('deliver'));
+   const progress=progressBar('Передача заказов');
+   panel.append(progress,stop);
    let result;
    try{result=await tell('deliver',{origin})}
    catch{result={error:'Не удалось связаться с расширением. Повтори попытку.'}}
+   finally{progress.remove();stop.remove()}
    if(token!==loadToken)return;
    if(result?.changed){
     await showResults(job);
     panel.append(node('p','Адрес сервера изменился. Проверь его и подтверди передачу ещё раз.','notice'));
-   }else if(result?.ok)notice.textContent='Покупки переданы на проверку. Подтверди сохранение во вкладке Cargo XXL.';
+   }else if(result?.code==='cancelled'){
+    notice.textContent='Передача остановлена. Выбор сохранён.';
+    transfer.focus?.()
+   }else if(result?.ok){
+    notice.textContent='Покупки переданы на проверку. Подтверди сохранение во вкладке Cargo XXL.';
+    transfer.textContent='Открыть переданные заказы'
+   }
    else{
     notice.className='error';
+    if(result?.error){
+     transfer.textContent='Повторить передачу';settings.hidden=false
+    }
     notice.textContent=result?.error||'Время хранения истекло. Собери заказы заново.'
    }
   },'primary','next');
@@ -728,7 +773,7 @@
    resetChoices();adapter.clear();importFile=null;range.from=range.to='';await refresh()
   },'plain');
   actions.append(destination,transfer,secondary,reset);
-  panel.append(actions,notice)
+  panel.append(actions,notice,settings)
  }
  async function open(){
   const token=++loadToken;

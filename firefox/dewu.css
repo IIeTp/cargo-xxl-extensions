@@ -447,3 +447,13 @@ html.dw-modal{overflow:hidden}
  #dewu-refresh:disabled svg{animation:none}
  .dewu-order{transition:none}
 }
+.dw-page-work{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:12px auto}
+.dw-page-work progress,#dewu-check-meter{height:6px;max-width:100%;accent-color:var(--accent)}
+#dewu-check-meter{display:block;width:100%;margin-top:5px;accent-color:var(--tint)}
+#dewu-stop-page{background:var(--surface)}
+#dewu-target-retry{white-space:normal}
+.dw-selection{flex-wrap:wrap}
+.dw-selection button:focus-visible{outline:2px solid white;outline-offset:2px}
+@media(max-width:600px){
+ #dewu-pause:not([hidden]){order:4;max-width:none;flex:auto;min-height:44px}
+}

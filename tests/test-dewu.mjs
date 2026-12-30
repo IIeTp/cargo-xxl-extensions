@@ -549,11 +549,37 @@ const settle=async()=>{await tick();await tick()};
  await tick();
  get('select-all').checked=true;get('select-all').onchange();
  assert.deepEqual(started,['TEST-1','TEST-2']);
+ assert.equal(get('pause').hidden,false);
+ get('pause').onclick();await tick();
+ assert.equal(get('pause').textContent,'Продолжить');
+ assert.ok(get('select-all').checked);
+ get('preview').onclick();
+ assert.match(get('hint').textContent,/приостановлена/);
+ assert.equal(started.length,2,'a paused review does not restart work');
+ assert.deepEqual(aborted,started);
+ get('pause').onclick();
+ assert.equal(started.length,4);
  get('clear').onclick();
  await tick();
  assert.deepEqual(aborted,started);
- assert.equal(started.length,2,'cleared orders must not start queued requests');
+ assert.equal(started.length,4,'cleared orders must not start queued requests');
  console.log('PASS Dewu two independent orders in flight and cancellation before the next pair')
+}
+
+{
+ let count=0;
+ const get=mount({session:async()=>({}),fetchOrders:(cursor,signal)=>{
+  if(++count===2)return {data:{orderList:[]}};
+  return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}))
+ }});
+ await tick();
+ assert.equal(get('stop-page').hidden,false);
+ get('stop-page').onclick();await tick();
+ assert.ok(!get('reload-page').hidden);
+ assert.equal(get('order-list').getAttribute('aria-busy'),'false');
+ await get('reload-page').onclick();
+ assert.equal(count,2);assert.equal(get('reload-page').hidden,true);
+ console.log('PASS Dewu stop and retry loading orders')
 }
 
 // Real BuyerOrderModel shape from the Dewu app.

@@ -162,6 +162,9 @@ async function check(browserType,name,folder){
    assert.deepEqual(sent.file,file);
    if(sample)assert.deepEqual(sample,file);
    sample=file;
+   await page.keyboard.press('Escape');
+   await page.locator('#dewu-review').waitFor({state:'hidden'});
+   await page.waitForFunction(()=>document.activeElement?.id==='dewu-preview');
    assert.deepEqual(errors,[]);
    console.log('PASS Dewu ZIP',name,width,metrics)
   }

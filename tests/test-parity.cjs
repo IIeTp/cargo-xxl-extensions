@@ -459,6 +459,13 @@ async function compare(engine,folder){
   }
   await button('К выбору заказов').click();
   await summary('after report','Выбрано 0 из 60');
+  await button('Свернуть').focus();
+  await p.keyboard.press('Escape');
+  await button('Cargo XXL').waitFor();
+  assert.ok(await button('Cargo XXL').evaluate(el=>el.matches(':focus')));
+  await p.keyboard.press('Enter');
+  await button('Свернуть').waitFor();
+  assert.ok(await section.evaluate(el=>el.contains(el.getRootNode().activeElement)));
   assert.deepEqual(errors,[]);
   console.log('PASS',engine.name(),b.version(),'dates, keyboard, 180 orders, pagination, refresh, draft and JSON');
   const shops=await checkShopPanels(b,folder);

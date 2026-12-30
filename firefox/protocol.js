@@ -9,7 +9,7 @@
  * @typedef {{ok?:boolean,changed?:boolean,error?:string,code?:string}} TransferResult
  * @typedef {{diagnostics:[{action:string},{enabled:boolean,capacity:number,rows:object[],usage:{limit:number,used:number}}],
  * timing:[{token:string,elapsed:number,received?:boolean,jsonMs?:number,bytes?:number,dispatchMs?:number},void],
- * sample:[{operation:string,elapsed:number,networkMs?:number},void],get:[{},Draft|null],put:[{rows:CargoRow[],started?:number,space?:string,origin?:string,delivery?:object},Draft|CargoFailure],
+ * settings:[{},boolean],sample:[{operation:string,elapsed:number,networkMs?:number},void],get:[{},Draft|null],put:[{rows:CargoRow[],started?:number,space?:string,origin?:string,delivery?:object},Draft|CargoFailure],
  * edit:[{id:string},boolean],clear:[{},boolean],plan:[{},ImportPlan|null],intent:[{},boolean],
  * destination:[{},string],deliver:[{origin:string},TransferResult],receive:[{packet:string,space?:string},CargoRow[]|object|null],
  * saved:[{packet:string,space?:string},boolean],sync:[{plan:ImportPlan,market?:Shop,order?:string,alias?:string},TransferResult],
@@ -22,7 +22,7 @@ const CargoProtocol=(()=>{
  let measuring=false;
  const clock=()=>globalThis.performance?.now()??Date.now();
  const fields={
-  diagnostics:{action:'string'},sample:{operation:'string',elapsed:'number',networkMs:'?number'},
+  settings:{},diagnostics:{action:'string'},sample:{operation:'string',elapsed:'number',networkMs:'?number'},
   timing:{token:'string',elapsed:'number',received:'?boolean',jsonMs:'?number',bytes:'?number',dispatchMs:'?number'},
   get:{},put:{rows:'array',started:'?number',space:'?string',origin:'?string',delivery:'?object'},edit:{id:'string'},clear:{},plan:{},
   intent:{},destination:{},deliver:{origin:'string'},receive:{packet:'string',space:'?string'},saved:{packet:'string',space:'?string'},

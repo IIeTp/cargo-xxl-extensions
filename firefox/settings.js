@@ -1,6 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const field=$('server'),result=$('result');
+function settingsChanged(){
+ document.dispatchEvent(new document.defaultView.Event('cargo-settings-changed'))
+}
 function report(message,status='pending',invalid=false){
  result.dataset.status=status;result.textContent=message;
  field.setAttribute('aria-invalid',String(invalid))
@@ -19,7 +22,7 @@ async function connect(save){
   if(!granted)throw Error('Нет разрешения на доступ к серверу. Прежний адрес сохранён.');
   await CargoServer.check(origin);
   field.value=origin;
-  if(save)await CargoServer.save(origin);
+  if(save){await CargoServer.save(origin);settingsChanged()}
   const selected=await CargoServer.current();
   report(save?'Адрес сохранён. Сервер доступен.':origin===selected?'Сервер доступен.':'Сервер доступен. Нажми «Сохранить» для смены адреса.','ok')
  }catch(error){
@@ -67,7 +70,7 @@ async function accessRows(){
       result.textContent=name+' подключён. Открой магазин из меню расширения.'
      }else result.textContent='Доступ не предоставлен. Можно повторить запрос.'
     }catch{result.textContent='Не удалось изменить доступ. Проверь разрешения сайта в браузере.'}
-    await update()
+    await update();settingsChanged()
    };
    button.disabled=false
   }

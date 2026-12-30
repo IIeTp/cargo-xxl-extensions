@@ -32,6 +32,7 @@ jobs:
           node tests/test-protocol.mjs
           node tests/test-access.mjs
           node tests/test-session.mjs
+          node tests/profile-multiplex.mjs
           node --test tests/dewu-core.test.mjs
           node tests/test-installed-firefox.mjs
           node tests/test-installed-chromium.cjs

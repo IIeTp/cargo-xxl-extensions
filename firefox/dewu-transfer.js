@@ -5,14 +5,18 @@ function createDewuTransfer(snapshot){
  const {runtime}=extension;
  const get=name=>document.getElementById('dewu-'+name);
  const dialog=get('review'),send=get('transfer'),download=get('download'),note=get('review-note');
+ const retry=get('target-retry');
  let reviewId,owner,started,revision=0,target=null,busy=false,ready=false,sent=false;
  function enable(){
   send.disabled=!target||!ready||busy||sent;
   download.disabled=!ready;
-  const caption=busy?'Передаём…':sent?'Передано':ready?'Передать в Cargo XXL':'Проверяем…';
+  const caption=busy?'Передаём…':sent?'Передано':ready&&target&&note.dataset.state==='error'?'Повторить передачу':
+   ready?'Передать в Cargo XXL':'Проверяем…';
   if(send.textContent!==caption)send.textContent=caption
  }
  function report(text,state=''){
+  retry.hidden=state!=='error'||!!target;
+  note.setAttribute('role',state==='error'?'alert':'status');
   note.dataset.state=state;
   note.textContent=text
  }
@@ -37,6 +41,11 @@ function createDewuTransfer(snapshot){
    if(rev===revision)report('Не удалось определить адрес сервера. Проверь настройки расширения.','error')
   }
  }
+ retry.onclick=()=>{
+  if(!dialog.open||busy)return;
+  const isReady=ready;
+  start(started);ready=isReady;enable()
+ };
  send.onclick=async()=>{
   if(!dialog.open||send.disabled||busy||sent||!target)return;
   const rev=revision;

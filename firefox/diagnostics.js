@@ -11,13 +11,31 @@
   clear:'Удаление выбора','open-orders':'Открытие магазина'};
  const ms=value=>value.toLocaleString('ru-RU',{maximumFractionDigits:2})+' мс';
  let latest;
+ const health=get('refresh-health');
+ get('diag-version').textContent='Cargo XXL '+ext.runtime.getManifest().version;
+ async function describe(){
+  const allowed=[];
+  for(const [market,[name]] of Object.entries(CargoAccess.shops)){
+   if(await CargoAccess.active(market).catch(()=>false))allowed.push(name)
+  }
+  get('diag-shops').textContent=allowed.join(', ')||'Нет активных магазинов';
+  get('diag-server').textContent=await CargoServer.current().catch(()=>'Проверь адрес')
+ }
+ document.addEventListener('cargo-settings-changed',describe);
+ ext.permissions.onRemoved?.addListener(describe);
+ ext.permissions.onAdded?.addListener(describe);
  async function refresh(action='read'){
-  for(const button of [record,read,download,clear])button.disabled=true;
+  for(const button of [record,read,download,clear,health])button.disabled=true;
+  describe();
   try{
    const report=await CargoProtocol.send(ext.runtime,'diagnostics',{action});
    const {enabled,capacity,usage,rows}=report;
    const mb=bytes=>(bytes/1048576).toLocaleString('ru-RU',{maximumFractionDigits:2});
-   get('usage').textContent='Память сеанса · '+mb(usage.used)+' из '+mb(usage.limit)+' МБ';
+   const label=mb(usage.used)+' из '+mb(usage.limit)+' МБ';
+   get('usage').textContent=label;
+   get('quota').value=usage.used/usage.limit;
+   get('quota').setAttribute('aria-valuetext',label);
+   get('quota-warning').hidden=usage.used<usage.limit*0.85;
    record.textContent=enabled?'Остановить запись':'Начать запись';
    status.textContent=(enabled?'Идёт запись':'Запись выключена')+' · '+rows.length+' из '+capacity+' замеров';
    list.replaceChildren();
@@ -35,10 +53,10 @@
    record.disabled=false;
    clear.disabled=download.disabled=!rows.length
   }catch{status.textContent='Не удалось прочитать замеры. Нажми «Обновить».'}
-  finally{read.disabled=false}
+  finally{read.disabled=health.disabled=false}
  }
  record.onclick=()=>refresh(latest?.enabled?'stop':'start');
- read.onclick=()=>refresh();
+ health.onclick=read.onclick=()=>refresh();
  clear.onclick=()=>refresh('clear');
  download.onclick=()=>{
   const data={schema:1,version:ext.runtime.getManifest().version,rows:latest.rows,usage:latest.usage};

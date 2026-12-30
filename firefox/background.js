@@ -246,6 +246,7 @@ async function handle(message,sender,signal,ctx){
  }
  const market=cargoShop(page);
  if(!market)return;
+ if(message.type==='settings'){await ext.runtime.openOptionsPage();return true}
  if(message.type==='uiFont'){
   // Keep the font inside the extension, without exposing extension URLs to the shop.
   const response=await fetch(ext.runtime.getURL('AdwaitaSans-UI.woff2'));

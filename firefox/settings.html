@@ -47,7 +47,15 @@
   </section>
   <section id="diagnostics" aria-labelledby="diagnostic-title">
    <h2 id="diagnostic-title">Диагностика</h2>
-   <p id="usage"></p>
+   <dl class="health">
+    <div><dt>Расширение</dt><dd id="diag-version"></dd></div>
+    <div><dt>Сервер</dt><dd id="diag-server"></dd></div>
+    <div><dt>Разрешены</dt><dd id="diag-shops"></dd></div>
+    <div><dt>Память сеанса</dt><dd id="usage" aria-live="polite"></dd></div>
+   </dl>
+   <meter id="quota" min="0" max="1" low="0.7" high="0.85" optimum="0.3" value="0" aria-label="Занято памяти сеанса"></meter>
+   <p id="quota-warning" role="status" hidden>Осталось мало места. Скачай нужные заказы в JSON и закрой лишние вкладки магазинов.</p>
+   <button id="refresh-health" type="button" class="secondary">Обновить состояние</button>
    <details id="profile">
     <summary>Профилирование</summary>
     <p>Запись выключена по умолчанию. В памяти сеанса остаются последние 64 замера. В отчёте нет адресов, номеров заказов и содержимого покупок.</p>
