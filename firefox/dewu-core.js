@@ -942,54 +942,13 @@
     return digest + captchaState.cpshappyFlagB.toString(16) + '1';
   }
 
-  const memoryStorage = new Map();
+  // The account is scoped to this browser session. Never fall back to disk.
   function storageArea() {
-    if (global && global.browser && global.browser.storage && global.browser.storage.local) return global.browser.storage.local;
-    if (global && global.chrome && global.chrome.storage && global.chrome.storage.local) return global.chrome.storage.local;
-    return null;
+    return (global.browser || global.chrome).storage.session;
   }
-  async function storageGet(key) {
-    const area = storageArea();
-    if (area && typeof area.get === 'function') {
-      const result = await area.get(key);
-      return result && Object.prototype.hasOwnProperty.call(result, key) ? result[key] : undefined;
-    }
-    try {
-      if (global && global.localStorage) {
-        const raw = global.localStorage.getItem(key);
-        return raw == null ? undefined : JSON.parse(raw);
-      }
-    } catch (_) {}
-    return memoryStorage.get(key);
-  }
-  async function storageSet(key, value) {
-    const area = storageArea();
-    if (area && typeof area.set === 'function') {
-      await area.set({ [key]: value });
-      return;
-    }
-    try {
-      if (global && global.localStorage) {
-        global.localStorage.setItem(key, JSON.stringify(value));
-        return;
-      }
-    } catch (_) {}
-    memoryStorage.set(key, value);
-  }
-  async function storageRemove(key) {
-    const area = storageArea();
-    if (area && typeof area.remove === 'function') {
-      await area.remove(key);
-      return;
-    }
-    try {
-      if (global && global.localStorage) {
-        global.localStorage.removeItem(key);
-        return;
-      }
-    } catch (_) {}
-    memoryStorage.delete(key);
-  }
+  async function storageGet(key) { return (await storageArea().get(key))[key]; }
+  async function storageSet(key, value) { await storageArea().set({[key]: value}); }
+  async function storageRemove(key) { await storageArea().remove(key); }
 
   const memory = {
     token: '',
@@ -1248,9 +1207,11 @@
   }
 
   async function storeLoginSession(user, token) {
-    await storageSet(STORAGE_KEY, { user: user, token: token });
+    const uid = user?.userId ?? user?.id ?? user?.userid;
+    const profile = typeof uid === 'string' || typeof uid === 'number' ? {userId:uid} : null;
+    await storageSet(STORAGE_KEY, { user: profile, token });
     memory.token = token;
-    memory.user = user;
+    memory.user = profile;
     if (token) memory.captchaLtoken = token;
   }
 

@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import {webcrypto,createHash} from 'node:crypto';
 const source=file=>fs.readFileSync(new URL('../firefox/'+file,import.meta.url),'utf8');
 const manifest=JSON.parse(source('manifest.json'));
+manifest.content_scripts.push(...JSON.parse(fs.readFileSync(new URL('../firefox/readers.json',import.meta.url))));
 for(const [host,shop,prefix] of [['buyertrade.taobao.com','taobao','tb'],['air.1688.com','1688','a8']]){
  const spec=manifest.content_scripts.find(script=>script.matches[0].includes(host));
  assert.ok(spec&&spec.js.includes('market.js'));

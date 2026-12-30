@@ -9,6 +9,7 @@ import {pathToFileURL} from 'node:url';
 const {parseHTML}=await import(process.argv[2]?pathToFileURL(resolve(process.argv[2])).href:'linkedom');
 const source=file=>fs.readFileSync(new URL('../firefox/'+file,import.meta.url),'utf8');
 const manifest=JSON.parse(source('manifest.json'));
+manifest.content_scripts.push(...JSON.parse(fs.readFileSync(new URL('../firefox/readers.json',import.meta.url))));
 const id='8100000000000000001',extra='8100000000000000002',time='2026-03-09 16:04:23';
 const shop=(oid,status)=>({idStr:oid,status,gmtCreate:time,orderEntries:[{entryId:oid,entryStatus:status,
  productName:'商品',mainSummImageUrl:'//cbu01.alicdn.com/a/photo_!!8.jpg',quantity:{realAmountStr:'1'},

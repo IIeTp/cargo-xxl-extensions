@@ -96,6 +96,7 @@ assert.equal(read.cents('商品￥31.8 实付 ￥5 (免运费)'),500);
 assert.equal(read.cents('实付 ￥33.9'),3390);
 assert.equal(read.cents('￥12.55'),0);
 const manifest=JSON.parse(fs.readFileSync(new URL('../firefox/manifest.json',import.meta.url)));
+manifest.content_scripts.push(...JSON.parse(fs.readFileSync(new URL('../firefox/readers.json',import.meta.url))));
 assert.equal(manifest.name,'Cargo XXL');
 for(const icon of [...Object.values(manifest.icons),...Object.values(manifest.action.default_icon)]){
  const svg=fs.readFileSync(new URL('../firefox/'+icon,import.meta.url),'utf8');

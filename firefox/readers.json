@@ -1,0 +1,82 @@
+[
+  {
+    "matches": [
+      "https://mobile.yangkeduo.com/orders.html*"
+    ],
+    "js": [
+      "orders-page.js"
+    ],
+    "world": "MAIN",
+    "run_at": "document_start"
+  },
+  {
+    "matches": [
+      "https://mobile.yangkeduo.com/orders.html*"
+    ],
+    "js": [
+      "extract.js",
+      "panel-style.js",
+      "panel.js"
+    ],
+    "run_at": "document_idle"
+  },
+  {
+    "matches": [
+      "https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html*"
+    ],
+    "js": [
+      "market-1688.js",
+      "market.js",
+      "market-pages.js",
+      "panel-style.js",
+      "panel.js"
+    ],
+    "run_at": "document_idle"
+  },
+  {
+    "matches": [
+      "https://buyertrade.taobao.com/trade/itemlist/*"
+    ],
+    "js": [
+      "market-taobao.js",
+      "market.js",
+      "market-pages.js",
+      "panel-style.js",
+      "panel.js"
+    ],
+    "run_at": "document_idle"
+  },
+  {
+    "matches": [
+      "https://air.1688.com/app/ctf-page/trade-order-list/buyer-order-list.html*"
+    ],
+    "js": [
+      "market-1688.js",
+      "market-page.js"
+    ],
+    "world": "MAIN",
+    "run_at": "document_start"
+  },
+  {
+    "matches": [
+      "https://buyertrade.taobao.com/trade/itemlist/*"
+    ],
+    "js": [
+      "market-taobao.js",
+      "market-page.js"
+    ],
+    "world": "MAIN",
+    "run_at": "document_start"
+  },
+  {
+    "matches": [
+      "https://davstatic.dewu.com/captcha.html*"
+    ],
+    "js": [
+      "dewu-captcha-main.js"
+    ],
+    "world": "MAIN",
+    "all_frames": true,
+    "run_at": "document_start"
+  }
+]

@@ -28,7 +28,11 @@ async function newList(market){
  const opened=await ext.runtime.sendMessage({type:'open-orders',market}).catch(()=>false);
  if(opened!==true)await ext.tabs.create({url:CargoShops[market],active:true})
 }
+async function accessSettings(market){
+ return ext.tabs.create({url:ext.runtime.getURL('settings.html')+'#access-'+market,active:true})
+}
 async function openList(market){
+ if(!await CargoAccess.active(market))return accessSettings(market);
  const lists=await orderTabs().catch(()=>null);
  const tab=lists?.get(market);
  if(!tab)return newList(market);
@@ -66,6 +70,7 @@ async function findDewu(){
 }
 const dewuTab=findDewu().catch(()=>null);
 command('ordersDewu',async()=>{
+ if(!await CargoAccess.active('dewu'))return accessSettings('dewu');
  const found=await dewuTab;
  if(found&&!found.page.closed&&found.page.location.href.split('#')[0]===dewuPage){
   if(found.tab.active||await ext.tabs.update(found.tab.id,{active:true}).catch(()=>null))return

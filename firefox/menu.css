@@ -119,3 +119,6 @@ h2{font-size:18px;letter-spacing:-.015em}
  .settings main{padding:16px}
  .buttons{display:grid;grid-template-columns:1fr;gap:8px}
 }
+.shop-grant{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 0}
+.shop-grant:target{border-block:2px solid currentColor}
+.shop-grant button{padding-inline:14px}

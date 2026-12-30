@@ -29,13 +29,14 @@ const browser={
  },
  storage:{local:{get:async()=>({server}),set:async value=>{assert.deepEqual(Object.keys(value),['server']);server=value.server}}},
  permissions:{
-  contains:async x=>origins.has(x.origins[0]),
+  contains:async x=>origins.has(x.origins[0])||/yangkeduo|taobao|1688|dewu/.test(x.origins[0]),
+  getAll:async()=>({data_collection:['personallyIdentifyingInfo']}),
   request:async x=>{requests.push(x.origins[0]);if(grants)origins.add(x.origins[0]);return grants},
   remove:async x=>origins.delete(x.origins[0])
  },
  scripting:{
   unregisterContentScripts:async()=>{receiver=undefined},
-  getRegisteredContentScripts:async()=>receiver?[receiver]:[],
+  getRegisteredContentScripts:async({ids})=>ids[0].startsWith('shop-')?ids.map(id=>({id})):receiver?[receiver]:[],
   registerContentScripts:async ([script])=>{
    assert.equal(script.js[0],'deliver.js');assert.equal(script.persistAcrossSessions,true);receiver=script
   },
@@ -165,3 +166,9 @@ await save();assert.equal(server,local);
 assert.equal(origins.has('https://new.example/*'),false);
 assert.equal(receiver,undefined);
 console.log('PASS: URL validation, local and HTTPS connections, refusal, protocol mismatch, test without changing settings, saving and reset.');
+const beforeRevoke=events.length;
+browser.permissions.contains=async()=>false;
+p=await load('popup.html');
+await p('ordersTaobao').onclick();
+assert.deepEqual(events.slice(beforeRevoke),['moz-extension://cargo-test/settings.html#access-taobao']);
+console.log('PASS withheld site access opens the specific settings row without visiting a shop');

@@ -105,6 +105,7 @@ async function checkShopPanels(browser,folder){
   await p.route('**/*',r=>r.request().url()===url?r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><body>'+html}):r.abort());
   await p.route('https://img.alicdn.com/**',r=>r.fulfill(photoResponse(240,120)));
   await p.route('https://cbu01.alicdn.com/**',r=>r.fulfill(photoResponse(150,200)));
+  manifest.content_scripts.push(...JSON.parse(fs.readFileSync(path.join(folder,'readers.json'))));
   const main=manifest.content_scripts.find(c=>c.world==='MAIN'&&c.matches.some(m=>url.startsWith(m.slice(0,-1))));
   await p.addInitScript({content:main.js.map(s=>fs.readFileSync(path.join(folder,s),'utf8')).join('\n')});
   await p.goto(url);
@@ -301,7 +302,8 @@ async function checkShopTiles(browser,folder){
   window.close=()=>window.outcome.push('close');
   const stub={
    storage:{local:{get:async()=>({})}},
-   permissions:{contains:async()=>false},
+   permissions:{contains:async x=>x.origins[0].includes('yangkeduo')},
+   scripting:{getRegisteredContentScripts:async({ids})=>ids.map(id=>({id}))},
    runtime:{getURL:n=>'moz-extension://example/'+n,sendMessage:async()=>null},
    tabs:{
     query:async()=>[{id:20,url:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm'}],

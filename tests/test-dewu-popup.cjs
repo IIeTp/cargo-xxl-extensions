@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require('playwright');
-const addon=path.resolve(__dirname,'../build/extensions/CargoXXL-Chromium');
+const addon=require('./grant.cjs').fixture(path.resolve(__dirname,'../build/extensions/CargoXXL-Chromium'),['davstatic.dewu.com','app.dewu.com']);
 const captchaUrl='https://davstatic.dewu.com/captcha.html';
 const phone='2025550142',code='072148';
 const fixture=`<!doctype html><html><head><meta charset="utf-8"><title>captcha fixture</title></head><body>
@@ -125,6 +125,7 @@ const json=body=>({
    return route.abort()
   });
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
+  await require('./grant.cjs')(ctx,worker,['dewu']);
   const popup=await ctx.newPage();
   await popup.goto(new URL('popup.html',worker.url()).href);
   const next=ctx.waitForEvent('page');
@@ -150,9 +151,9 @@ const json=body=>({
   await page.locator('#dewu-form button[type=submit]').click();
   await page.locator('#dewu-captcha').waitFor({state:'visible'});
   await page.waitForFunction(src=>document.querySelector('#dewu-captcha-frame').getAttribute('src')===src,captchaUrl);
+  const capFrame=page.frame({url:captchaUrl})||
+   await page.waitForEvent('framenavigated',{predicate:frame=>frame.url()===captchaUrl});
   assert.equal(captchaRouteHits,1,'captcha iframe must load only once when requested');
-  const capFrame=page.frames().find(frame=>frame.url()===captchaUrl)||
-   await page.frame({url:captchaUrl});
   assert.ok(capFrame,'captcha iframe frame not found');
   await capFrame.waitForFunction(()=>window.__openRaw&&window.pixJS,{timeout:10000});
   assert.deepEqual(
@@ -204,13 +205,15 @@ const json=body=>({
     local:containsCredential(JSON.stringify(localStorage)),
     session:containsCredential(JSON.stringify(sessionStorage)),
     storage:containsCredential(JSON.stringify(stored)),
-    sessionData:stored.dewuSession
+    sessionData:(await chrome.storage.session.get('dewuSession')).dewuSession,
+    disk:stored.dewuSession
    }
   },{phone,code});
   assert.equal(leak.dom,false);
   assert.equal(leak.local,false);
   assert.equal(leak.session,false);
   assert.equal(leak.storage,false,'phone and SMS code must not be stored');
+  assert.equal(leak.disk,undefined);
   assert.equal(leak.sessionData.token,'token-1');
   assert.deepEqual(appRequests.map(({method,path})=>[method,path.split('/').at(-1)]),[
    ['POST','sendCaptcha'],

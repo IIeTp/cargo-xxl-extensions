@@ -125,6 +125,7 @@ async function deliverJob(tab,job,destination){
  return {ok:true}
 }
 async function handle(message,sender){
+ if(sender.tab?.incognito)return;
  if(message.type==='open-orders'){
   if(sender.url!==ext.runtime.getURL('popup.html'))return;
   // Install the one-shot intent in the same queue as the new tab's first read.
@@ -163,6 +164,7 @@ async function handle(message,sender){
  const page=new URL(sender.url),tab=sender.tab.id;
  if(message.type==='sync'&&page.pathname==='/'&&page.origin===await CargoServer.current()){
   const {plan,order}=message;
+  if(typeof CargoAccess!=='undefined'&&!await CargoAccess.active(message.market||'pdd'))return {denied:true};
   if(!plan?.known||!/^[a-f0-9]{24}$/.test(plan.space))return;
   if(order!==undefined&&typeof order!=='string')return;
   const requested=order?new Set(order.split(',')):null;
@@ -267,3 +269,5 @@ ext.runtime.onMessage.addListener((message,sender,reply)=>{
  return true
 });
 ext.tabs.onRemoved.addListener(id=>atomic(()=>sweep(id)).catch(()=>{}));
+ext.runtime.onInstalled?.addListener(()=>CargoAccess.upgrade());
+ext.permissions?.onRemoved?.addListener(change=>CargoAccess.onRemoved(change));

@@ -16,7 +16,8 @@ function page(root,n,split=false,{diagnostic=false,scroll=defaultScroll,photos=f
   const text=read(path.join(root,name));
   return diagnostic?probeFunctions(text,name):text
  };
- const files=JSON.parse(code('manifest.json')).content_scripts.find(c=>c.js.includes('panel.js')).js;
+ const readers=fs.existsSync(path.join(root,'readers.json'))?JSON.parse(code('readers.json')):JSON.parse(code('manifest.json')).content_scripts;
+ const files=readers.find(c=>c.js.includes('panel.js')).js;
  // Keep the first line of each wrapper on the first source line. Every
  // substitution below is line-preserving, even on an earlier release.
  const parts=[['orders-page.js',"(function(location,window){"+code('orders-page.js')+"})(shopUrl,source);"]];

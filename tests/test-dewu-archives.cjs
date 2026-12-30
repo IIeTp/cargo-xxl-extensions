@@ -35,7 +35,8 @@ function fixture(){
    return {data:{shippingInfo:{expressNo:id==='SUB-2001'?'DIFFERENT':'TEST-'+id,channelName:'Test'},hasReceived:true}}
   }
  };
- window.browser={runtime:{sendMessage:async msg=>{
+ window.browser={permissions:{contains:async()=>true},scripting:{getRegisteredContentScripts:async({ids})=>ids.map(id=>({id}))},
+  runtime:{getManifest:()=>({}),sendMessage:async msg=>{
   transfers.push(msg);
   if(msg.type==='dewu-target')return {origin:'https://cargo.example',space:'a'.repeat(24)};
   return {ok:true}

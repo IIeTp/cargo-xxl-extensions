@@ -53,6 +53,7 @@
   }
  }
  function remember(orders,initial=false){
+  if(stopped)return;
   if(!Array.isArray(orders))return;
   for(const order of orders){
    try{
@@ -72,6 +73,7 @@
   try{remember(window.rawData?.ordersStore?.orders,true)}catch{}
  }
  document.addEventListener('cargo-xxl-read-list',event=>{
+  if(stopped)return;
   initial();
   // A scroll reader may request the suffix after a previously confirmed
   // revision and length. Regular reads always start at the beginning.
@@ -91,7 +93,10 @@
    document.dispatchEvent(new CustomEvent('cargo-xxl-list',{detail}))
   }
  });
+ let stopped=false;
+ document.addEventListener('cargo-xxl-stop',()=>{stopped=true;rows.length=encoded.length=0;offsets.clear()},{once:true});
  function isList(input){
+  if(stopped)return false;
   try{
    const url=new URL(typeof input==='string'||input instanceof URL?input:input?.url,location.href);
    return url.origin===location.origin&&/^\/(?:proxy\/api\/)?(?:api\/)?aristotle\/order_list_v4\/?$/.test(url.pathname)

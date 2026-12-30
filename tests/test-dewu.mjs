@@ -46,7 +46,7 @@ function mount(api,globals={}){
  let now=Date.now();
  const {Date:clock,...overrides}=globals;
  const context=vm.createContext({
-  document,window:win,chrome:{runtime:{}},URL,
+  document,window:win,chrome:{runtime:{}},CargoAccess:{active:async()=>true},URL,
   Date:class extends Date{static now(){return clock?clock.now():now}},
   setTimeout:(fn,delay)=>setTimeout(fn,delay).unref(),clearTimeout,
   ResizeObserver:class{observe(){} unobserve(){} disconnect(){}},
@@ -307,6 +307,7 @@ const settle=async()=>{await tick();await tick()};
  assert.match(restored('order-status').textContent,/Заказов пока нет/);
  restored.assertPrivate(['test-token']);
  const unavailable=mount(undefined);
+ await tick();
  assert.ok(unavailable('fields').hasAttribute('disabled'));
  assert.match(unavailable('login-error').textContent,/недоступен/);
 }
@@ -665,8 +666,10 @@ const settle=async()=>{await tick();await tick()};
 // Manifest, HTML, and build packaging invariants.
 {
   const manifest=JSON.parse(source('manifest.json'));
+manifest.content_scripts.push(...JSON.parse(fs.readFileSync(new URL('../firefox/readers.json',import.meta.url))));
   for(const host of ['https://app.dewu.com/*','https://davstatic.dewu.com/*']){
-   assert.ok(manifest.host_permissions.includes(host),host);
+   assert.ok(!manifest.host_permissions.includes(host),host);
+   assert.ok(manifest.optional_host_permissions.includes('https://*/*'));
   }
   assert.ok(manifest.browser_specific_settings.gecko.data_collection_permissions.required.includes('authenticationInfo'));
   assert.equal(manifest.browser_specific_settings.gecko.data_collection_permissions.required.includes('websiteContent'),true);
@@ -681,6 +684,7 @@ const settle=async()=>{await tick();await tick()};
   assert.ok(manifest.content_scripts.some(entry=>entry.js.includes(script)),script);
  }
  assert.equal(manifest.content_scripts.length,8);
+ assert.deepEqual(manifest.browser_specific_settings.gecko.data_collection_permissions.optional,['personallyIdentifyingInfo']);
  const page=parseHTML(source('dewu.html')).document;
  const scripts=[...page.querySelectorAll('script')].map(script=>script.getAttribute('src'));
  assert.ok(scripts.indexOf('dewu-core.js')>=0);

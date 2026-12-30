@@ -1119,5 +1119,18 @@
   finally{loginStatus.textContent=''}
   fields.disabled=false
  }
- restoreSession()
+ async function start(){
+  if(!await CargoAccess.active('dewu').catch(()=>false)){
+   loginStatus.textContent='Для входа разреши обработку данных Dewu в настройках.';
+   $('consent').hidden=false;return
+  }
+  await restoreSession()
+ }
+ const permissions=(globalThis.browser||globalThis.chrome)?.permissions;
+ permissions?.onRemoved?.addListener(async()=>{
+  if(!await CargoAccess.active('dewu').catch(()=>false)){
+   clearCredentials();clearOrders();await api.logout().catch(()=>{});location.reload()
+  }
+ });
+ start()
 })();

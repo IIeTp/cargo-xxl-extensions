@@ -7,6 +7,7 @@
  <link rel="icon" href="parcel.svg" type="image/svg+xml">
  <link rel="stylesheet" href="theme.css">
  <link rel="stylesheet" href="menu.css">
+ <script src="access.js" defer></script>
  <script src="server.js" defer></script>
  <script src="settings.js" defer></script>
 </head>
@@ -29,6 +30,15 @@
    </div>
    <p id="result" role="status"></p>
   </form>
+  <section id="access" aria-labelledby="access-title">
+   <h2 id="access-title">Доступ к магазинам</h2>
+   <p>Разреши только нужные магазины. После согласия расширение читает на страницах заказов товары, цены, номера, статусы и треки, даже если панель свёрнута. Они нужны для выбора и сверки покупок.</p>
+   <p>По твоей команде выбранные покупки передаются на указанный сервер Cargo XXL или сохраняются в JSON. При сверке расширение получает список известных заказов из открытой вкладки Cargo XXL.</p>
+   <p>Для входа в Dewu номер и код из SMS передаются в Dewu. Вход действует до выхода или закрытия браузера. Проверка при входе открывается на davstatic.dewu.com.</p>
+   <p><a href="https://github.com/IIeTp/cargo-xxl-extensions/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Политика конфиденциальности</a></p>
+   <div id="shop-access"></div>
+   <p id="access-result" role="status"></p>
+  </section>
   <section>
    <h2>Заказы в расширении</h2>
    <p>Выбери Pinduoduo, Taobao, 1688 или Dewu. Точка на значке означает, что заказы уже открыты в этом окне.</p>

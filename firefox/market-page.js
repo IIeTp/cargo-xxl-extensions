@@ -28,13 +28,17 @@
   }
  }
  let sequence=0,applied=0,meta={};
+ let stopped=false;
+ document.addEventListener('cargo-xxl-stop',()=>{stopped=true;current.clear();meta={}},{once:true});
  function isList(input){
+  if(stopped)return false;
   try{
    const url=new URL(typeof input==='string'?input:input?.url||input?.href,location.href);
    return url.origin+url.pathname===endpoint
   }catch{return false}
  }
  function remember(version,data){
+  if(stopped)return;
   if(version<applied)return;
   try{
    if(typeof data==='string'){
@@ -77,6 +81,7 @@
   return result
  };
  document.addEventListener('cargo-xxl-read-market',event=>{
+  if(stopped)return;
   if(!current.size||typeof event.detail!=='string'||event.detail.length>65536)return;
   try{
    const ids=JSON.parse(event.detail);

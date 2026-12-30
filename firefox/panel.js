@@ -850,7 +850,15 @@
    panel.append(button('Повторить',open))
   }
  }
+ let disabled=false;
  ext.runtime.onMessage.addListener((m,sender,reply)=>{
+  if(disabled)return;
+  if(m.type==='shop-disabled'&&m.market===(market?.source||'pdd')){
+   disabled=true;document.dispatchEvent(new Event('cargo-xxl-stop'));
+   compact();host.remove();resetChoices();plan=requested=importFile=null;
+   if(market){CargoPages.reset();market.clear()}
+   return
+  }
   if(m.type==='open'){open();reply?.(true)}
   if(m.type==='committed'){resetChoices();if(market){CargoPages.reset();market.clear()}plan=requested=null;seenCards.clear();compact()}
  });

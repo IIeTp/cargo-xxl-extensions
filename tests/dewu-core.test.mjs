@@ -35,7 +35,7 @@ function loadCore(fetchImpl) {
     TextDecoder,
     Date,
     fetch: fetchImpl,
-    browser: { storage: { local: area } },
+    browser: { storage: { session: area } },
   };
   vm.createContext(context);
   vm.runInContext(coreSource, context);
@@ -127,7 +127,7 @@ test('login encrypts phone, signs body, persists session and builds headers', as
   for (let i = 11; i < 16; i++) assert.equal(decrypted[i], 5);
 
   assert.equal(await api.session().then((s) => s.token), 'token-123');
-  assert.equal(plain(store.get('dewuSession')).token, 'token-123');
+  assert.deepEqual(plain(store.get('dewuSession')), {token:'token-123',user:{userId:'u1'}});
 });
 
 test('HTTP 485 and nested captcha payloads produce structured errors', async () => {

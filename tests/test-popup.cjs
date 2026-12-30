@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {chromium}=require('playwright');
-const addon=path.resolve(__dirname,'../build/extensions/CargoXXL-Chromium');
+const addon=require('./grant.cjs').fixture(path.resolve(__dirname,'../build/extensions/CargoXXL-Chromium'),['mobile.yangkeduo.com','buyertrade.taobao.com','air.1688.com']);
 const lists={
  pdd:'https://mobile.yangkeduo.com/orders.html',
  taobao:'https://buyertrade.taobao.com/trade/itemlist/list_bought_items.htm',
@@ -25,6 +25,7 @@ const lists={
    return route.fulfill({contentType:'text/html',body:'<!doctype html><title>Fixture</title><body>Orders</body>'})
   });
   const worker=ctx.serviceWorkers()[0]||await ctx.waitForEvent('serviceworker');
+  await require('./grant.cjs')(ctx,worker,Object.keys(lists));
   const menu=new URL('popup.html',worker.url()).href;
   async function click(shop,existing){
    const page=await ctx.newPage();
