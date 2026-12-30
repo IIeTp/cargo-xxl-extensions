@@ -22,7 +22,7 @@ function createDewuTransfer(snapshot){
   report('Проверяем адрес Cargo XXL…');
   try{
    const tabId=(await extension.tabs?.getCurrent?.())?.id;
-   const next=await runtime.sendMessage({type:'dewu-target',tabId});
+   const next=await CargoProtocol.send(runtime,'dewu-target',{tabId});
    if(rev!==revision||!dialog.open)return;
    if(!next?.origin)throw Error();
    if(next.error){report(next.origin+' · '+next.error,'error');return}
@@ -40,7 +40,7 @@ function createDewuTransfer(snapshot){
   try{
    const file=snapshot();
    if(!file.orders.length)throw Error();
-   const response=await runtime.sendMessage({type:'dewu-transfer',origin:target.origin,space:target.space,tabId:target.tabId,file});
+   const response=await CargoProtocol.send(runtime,'dewu-transfer',{origin:target.origin,space:target.space,tabId:target.tabId,file});
    if(rev!==revision)return;
    if(response?.changed){target=null;report('Сервер изменился. Вернись к выбору и снова открой предпросмотр.','error')}
    else if(response?.error)report(response.error,'error');

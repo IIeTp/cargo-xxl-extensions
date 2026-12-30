@@ -21,7 +21,7 @@
   const order=inbox.dataset.order;
   try{
    const data=await plan();
-   const result=data&&await ext.runtime.sendMessage({type:'sync',order,market:inbox.dataset.market||'pdd',alias:inbox.dataset.alias,plan:data});
+   const result=data&&await CargoProtocol.send(ext.runtime,'sync',{order,market:inbox.dataset.market||'pdd',alias:inbox.dataset.alias,plan:data});
    inbox.dataset.reply=result?.ok?'ok':result?.empty?'empty':'failed'
   }catch{inbox.dataset.reply='failed'}
   inbox.dispatchEvent(new Event('cargo-xxl-opened'))
@@ -33,12 +33,12 @@
  for(let n=0;n<150;n++){
   const inbox=document.querySelector('#pddInbox[data-ready="yes"]');
   if(inbox){
-   const rows=await ext.runtime.sendMessage({type:'receive',packet:match[1],space:space()});
+   const rows=await CargoProtocol.send(ext.runtime,'receive',{packet:match[1],space:space()});
    if(rows?.mismatch){inbox.dataset.reply='mismatch';inbox.dispatchEvent(new Event('cargo-xxl-opened'));return}
    const file=rows?.format==='cargo-xxl/dewu-review'&&Array.isArray(rows.orders);
    if(!file&&(!Array.isArray(rows)||!rows.length))return;
    inbox.addEventListener('cargo-xxl-saved',()=>{
-    ext.runtime.sendMessage({type:'saved',packet:match[1],space:space()}).catch(()=>{})
+    CargoProtocol.send(ext.runtime,'saved',{packet:match[1],space:space()}).catch(()=>{})
    },{once:true});
    const text=JSON.stringify(file?rows:{format:rows[0]?.market?'cargoxxl/market-1':'cargoxxl/pdd-1',rows});
    // A string can cross the isolated world without becoming textarea

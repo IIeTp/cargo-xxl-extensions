@@ -25,7 +25,7 @@ function command(id,action){
 async function newList(market){
  // Only an explicit acknowledgement means that the worker opened a tab.
  // A missing receiver or an empty reply must not silently dismiss the menu.
- const opened=await ext.runtime.sendMessage({type:'open-orders',market}).catch(()=>false);
+ const opened=await CargoProtocol.send(ext.runtime,'open-orders',{market}).catch(()=>false);
  if(opened!==true)await ext.tabs.create({url:CargoShops[market],active:true})
 }
 async function accessSettings(market){

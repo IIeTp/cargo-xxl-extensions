@@ -43,9 +43,9 @@ const CargoServer=(()=>{
   if(!origin.startsWith('https:'))return;
   const [previous]=await ext.scripting.getRegisteredContentScripts({ids:[receiver]});
   const match=pattern(origin).slice(0,-1);
-  if(previous?.matches[0]===match)return;
+  if(previous?.matches[0]===match&&previous.js?.includes('protocol.js'))return;
   /** @type {chrome.scripting.RegisteredContentScript} */
-  const script={id:receiver,matches:[match],js:['deliver.js'],runAt:'document_idle',persistAcrossSessions:true};
+  const script={id:receiver,matches:[match],js:['protocol.js','deliver.js'],runAt:'document_idle',persistAcrossSessions:true};
   if(previous)await ext.scripting.updateContentScripts([script]);
   else await ext.scripting.registerContentScripts([script])
  }

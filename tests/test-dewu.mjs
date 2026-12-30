@@ -54,7 +54,7 @@ function mount(api,globals={}){
   requestAnimationFrame:()=>1,cancelAnimationFrame(){},...overrides
  });
  if(api&&!api.sendCaptcha)api.sendCaptcha=async()=>{};
- for(const file of ['dewu-window.js','dewu-selection.js','dewu-transfer.js','dewu.js'])
+ for(const file of ['protocol.js','dewu-model.js','dewu-view.js','dewu-window.js','dewu-selection.js','dewu-transfer.js','dewu.js'])
   vm.runInContext(source(file),context,{filename:file});
  get.requestCode=async phone=>{
   if(get('sms-field').hidden){

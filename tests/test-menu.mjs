@@ -38,7 +38,7 @@ const browser={
   unregisterContentScripts:async()=>{receiver=undefined},
   getRegisteredContentScripts:async({ids})=>ids[0].startsWith('shop-')?ids.map(id=>({id})):receiver?[receiver]:[],
   registerContentScripts:async ([script])=>{
-   assert.equal(script.js[0],'deliver.js');assert.equal(script.persistAcrossSessions,true);receiver=script
+   assert.equal(script.js.join(','),'protocol.js,deliver.js');assert.equal(script.persistAcrossSessions,true);receiver=script
   },
   updateContentScripts:async ([script])=>{assert.equal(script.id,receiver.id);receiver=script}
  }

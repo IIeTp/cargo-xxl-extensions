@@ -382,7 +382,7 @@ const probe=async(url,options)=>{
  if(!online)throw Error('offline');
  return Response.json({service:'cargo-xxl',protocol:1})
 };
-vm.runInNewContext(source('server')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal});
+vm.runInNewContext(source('protocol')+'\n'+source('server')+'\n'+source('background'),{browser,URL,crypto,fetch:probe,AbortSignal});
 let root,navigations=0;
 function visit(content,rows,url=ordersUrl){
  const page=html(content),model=url===ordersUrl?pageSource(page,rows):null;
@@ -468,7 +468,7 @@ assert.equal(rows[1].tracking,'JT0000000000002');
 const inbox=html('<textarea id="pddInbox" data-ready="yes"></textarea>');
 let parsed;
 inbox.document.querySelector('textarea').oninput=e=>{parsed=JSON.parse(e.target.value)};
-await vm.runInNewContext(source('deliver'),{document:inbox.document,location:url,Event:inbox.window.Event,browser:{runtime:{sendMessage:m=>listen.send(m,{frameId:0,tab:{id:22},url:url.href})}}});
+await vm.runInNewContext(source('protocol')+'\n'+source('deliver'),{document:inbox.document,location:url,Event:inbox.window.Event,browser:{runtime:{sendMessage:m=>listen.send(m,{frameId:0,tab:{id:22},url:url.href})}}});
 assert.equal(parsed.format,'cargoxxl/pdd-1');assert.deepEqual(parsed.rows,rows);
 // A newer application accepts a single string event. If the receiver
 // cannot acknowledge it, the old textarea path must still work.
@@ -483,7 +483,7 @@ for(const accepts of [true,false]){
   if(accepts)e.preventDefault()
  });
  box.addEventListener('input',()=>messages.push(JSON.parse(box.value)));
- await vm.runInNewContext(source('deliver'),{document:page.document,location:url,Event:page.window.Event,
+ await vm.runInNewContext(source('protocol')+'\n'+source('deliver'),{document:page.document,location:url,Event:page.window.Event,
   CustomEvent:page.window.CustomEvent,browser:{runtime:{sendMessage:async()=>rows}}});
  assert.deepEqual(events,[parsed]);
  assert.deepEqual(messages,accepts?[]:[parsed]);
@@ -827,7 +827,7 @@ console.log('PASS: auto-selection, exact app requests, source statuses, order id
   assert.equal(path,'/api/pdd');assert.equal(opts.headers['X-Cargo-Space'],ownerSpace);
   return Response.json(plan.known)
  };
- await vm.runInNewContext(source('deliver'),{document:app.document,Event:app.window.Event,location:new URL(server+'/#orders'),browser:bridge,fetch:load});
+ await vm.runInNewContext(source('protocol')+'\n'+source('deliver'),{document:app.document,Event:app.window.Event,location:new URL(server+'/#orders'),browser:bridge,fetch:load});
  const prepared=await channel(onRequest)({type:'cargo-plan',origin:server});
  assert.equal(prepared.space,ownerSpace);
  assert.equal(prepared.known[second.orderSn].refresh,true);

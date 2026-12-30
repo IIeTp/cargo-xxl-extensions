@@ -2,15 +2,14 @@
 (()=>{
  const market=typeof CargoMarket==='undefined'?null:CargoMarket;
  if(!market&&location.pathname!=='/orders.html')return;
- const shopName=market?.name||'Pinduoduo';
+ const adapter=createOrdersAdapter(market,market?null:CargoPdd,market?CargoPages:null,document);
+ const shopName=adapter.name;
  let shopAccount='main',importFile=null;
- const readCurrent=()=>market.snapshot(shopAccount,null,plan?.known);
- const readList=(known=plan?.known)=>!market?CargoPdd.scan(document,seenCards):
-  importFile?market.snapshot(shopAccount,importFile,known):
-   CargoPages.read(shopAccount,()=>market.snapshot(shopAccount,null,known));
+ const readCurrent=()=>adapter.current(shopAccount,null,plan?.known);
+ const readList=(known=plan?.known)=>adapter.read(shopAccount,importFile,known);
  const $=document.createElement.bind(document),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const ext=typeof browser==='undefined'?chrome:browser;
- const tell=(type,data={})=>ext.runtime.sendMessage({type,...data});
+ const tell=(type,data={})=>CargoProtocol.send(ext.runtime,type,data);
  const host=$('div'),root=host.attachShadow({mode:'closed'}),style=$('style'),panel=$('section');
  panel.lang='ru';panel.setAttribute('aria-label','Cargo XXL');
  style.textContent=CargoPanelStyle.css;
@@ -104,7 +103,7 @@
   const link=node('a');link.href=url;link.download='CargoXXL-'+shopName+'.json';
   root.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),4000)
  }
- const seenCards=new Map();
+ const seenCards=adapter.seen;
  let loadToken=0,scrollBeforeSearch=null,search=null;
  function restorePage(){
   search?.close();search=null;
@@ -113,6 +112,7 @@
  }
  const range={from:'',to:''};
  const dayLabel=day=>day.split('-').reverse().join('.');
+ const {dayValue,dayField,dateCalendar}=createCalendar({node,button,$,dayLabel});
  const inRange=day=>(!range.from||day>=range.from)&&(!range.to||day<=range.to);
  const periodLabel=()=>[range.from?'с '+dayLabel(range.from):'',range.to?'по '+dayLabel(range.to):''].filter(Boolean).join(' ')||'За всё время';
  let plan=null,requested=null;
@@ -144,7 +144,7 @@
   // Only saved drafts and targeted refreshes can carry a legacy account label.
   const alias=draft?.rows[0].account||next?.alias||'main';
   if(plan?.space!==next?.space||plan?.origin!==next?.origin||shopAccount!==alias){
-   resetChoices();if(market){CargoPages.reset();market.clear()}
+   resetChoices();adapter.clear();
   }
   shopAccount=alias;
   if(draft){
@@ -188,8 +188,7 @@
   const token=loadToken;
   // A refreshed list must not leak other dates into the selection.
   const current=new Map();
-  const snapshot=market?await readList():null;
-  const cards=market?snapshot.cards:CargoPdd.list(document,seenCards);
+  const snapshot=await adapter.recheck(shopAccount,importFile,plan?.known),cards=snapshot.cards;
   if(token!==loadToken)return;
   for(const {ready} of cards)if(ready)current.set(ready.id,ready);
   const rows=[];
@@ -198,7 +197,7 @@
    if(!row||market&&JSON.stringify(row)!==JSON.stringify(prev)||!inRange(row.date.slice(0,10))||row.date!==prev.date||row.cny!==prev.cny||row.path!==prev.path||
       row.qty!==prev.qty||row.original!==prev.original||row.sku!==prev.sku||
       row.stage!==prev.stage||prev.tracking&&row.tracking!==prev.tracking){
-    choose('Список изменился. Проверь заказ № '+(prev.orderId||prev.id)+' и отмеченные покупки.',snapshot??undefined);return
+    choose('Список изменился. Проверь заказ № '+(prev.orderId||prev.id)+' и отмеченные покупки.',market?snapshot:undefined);return
    }
    rows.push(row)
   }
@@ -290,132 +289,6 @@
   }
   photo.append(pic);return photo
  }
- // Store ISO days for the China-time filter. Display the same day-first
- // format regardless of browser language, with an in-panel calendar as a shortcut.
- function dayValue(text){
-  if(!text)return '';
-  const parts=text.match(/^(\d{2})(\.?)(\d{2})\2(\d{4})$/);
-  const iso=parts?parts[4]+'-'+parts[3]+'-'+parts[1]:text;
-  if(!/^[1-9]\d{3}-\d\d-\d\d$/.test(iso))return null;
-  const time=Date.parse(iso+'T00:00:00Z');
-  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===iso?iso:null
- }
- function dayField(label,value,filter,toggle){
-  const field=node('div','','bound'),cell=node('div','','day-field');
-  const input=$('input'),name='Дата '+label.toLowerCase();
-  input.type='text';input.inputMode='numeric';input.maxLength=10;
-  input.placeholder='дд.мм.гггг';input.autocomplete='off';
-  input.setAttribute('aria-label',name);
-  input.value=dayLabel(value);input.oninput=filter;
-  input.onblur=()=>{
-   const date=dayValue(input.value);
-   if(date)input.value=dayLabel(date)
-  };
-  const open=button('Календарь · '+name,toggle,'icon','calendar');
-  cell.append(input,open);
-  const caption=node('label',label);
-  input.id=label==='С'?'cargo-from':'cargo-to';caption.htmlFor=input.id;
-  field.append(caption,cell);
-  return {field,input,open}
- }
- // A single, non-modal calendar for both endpoints. All date arithmetic
- // uses UTC midnight. Only the definition of "today" depends on China time.
- function dateCalendar(container,find,results,filter){
-  const calendar=node('div','','calendar');
-  calendar.hidden=true;calendar.id='cargo-calendar';
-  calendar.setAttribute('role','group');
-  const top=node('div','','line'),heading=node('strong'),grid=node('div','','days');
-  heading.setAttribute('aria-live','polite');
-  const footer=node('div','','line');
-  const prev=button('Предыдущий месяц',()=>shift(-1),'icon','back');
-  const next=button('Следующий месяц',()=>shift(1),'icon','next');
-  const close=button('Закрыть календарь',()=>hide(true),'icon','close');
-  top.append(prev,heading,next,close);
-  const weekdays=node('div','','weekdays');
-  weekdays.setAttribute('aria-hidden','true');
-  for(const name of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'])weekdays.append(node('span',name));
-  const clear=button('Очистить дату',()=>select(''),'plain');
-  footer.append(clear,button('Сегодня',()=>select(today),'plain'));
-  calendar.append(top,weekdays,grid,footer);container.append(calendar);
-  const months=['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-  const iso=day=>new Date(day).toISOString().slice(0,10);
-  let current=null,today='',cursor;
-  function hide(focus=false){
-   if(!current)return;
-   const {open}=current;
-   current=null;open.setAttribute('aria-expanded','false');
-   calendar.hidden=true;find.hidden=results.hidden=false;
-   if(focus)open.focus()
-  }
-  function select(value){
-   current.input.value=dayLabel(value);
-   hide(true);filter()
-  }
-  function draw(focus){
-   const year=cursor.getUTCFullYear(),month=cursor.getUTCMonth();
-   const offset=(new Date(Date.UTC(year,month,1)).getUTCDay()+6)%7;
-   const count=new Date(Date.UTC(year,month+1,0)).getUTCDate();
-   heading.textContent=months[month]+' '+year;
-   prev.disabled=year===1000&&month===0;next.disabled=year===9999&&month===11;
-   const selected=dayValue(current.input.value);
-   clear.disabled=!current.input.value;
-   grid.replaceChildren();
-   for(let i=1;i<=count;i++){
-    const value=iso(Date.UTC(year,month,i));
-    const day=button(String(i),()=>select(value),'day');
-    day.setAttribute('aria-label',dayLabel(value));
-    day.setAttribute('aria-pressed',String(selected===value));
-    if(i===1)day.style.gridColumnStart=String(offset+1);
-    if(value===today)day.setAttribute('aria-current','date');
-    day.tabIndex=i===cursor.getUTCDate()?0:-1;
-    grid.append(day)
-   }
-   if(focus)grid.children[cursor.getUTCDate()-1].focus({preventScroll:true})
-  }
-  function shift(amount,focus=false){
-   const day=cursor.getUTCDate();
-   const year=cursor.getUTCFullYear(),month=cursor.getUTCMonth()+amount;
-   const last=new Date(Date.UTC(year,month+1,0)).getUTCDate();
-   move(new Date(Date.UTC(year,month,Math.min(last,day))),focus)
-  }
-  function move(day,focus){
-   if(day.getUTCFullYear()<1000||day.getUTCFullYear()>9999)return;
-   cursor=day;draw(focus)
-  }
-  grid.onkeydown=e=>{
-   const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key];
-   if(step)move(new Date(cursor.getTime()+step*86400000),true);
-   else if(e.key==='PageUp'||e.key==='PageDown')shift(e.key==='PageUp'?-1:1,true);
-   else return;
-   e.preventDefault();e.stopPropagation()
-  };
-  container.onkeydown=e=>{
-   if(current&&e.key==='Escape'){e.preventDefault();e.stopPropagation();hide(true)}
-  };
-  function bind(field,other){
-   const {open,input}=field;
-   open.setAttribute('aria-expanded','false');
-   open.setAttribute('aria-controls',calendar.id);
-   function show(){
-    if(current===field){hide(true);return}
-    hide();current=field;
-    today=iso(Date.now()+8*3600000);
-    const start=dayValue(input.value)||dayValue(other.input.value)||today;
-    cursor=new Date(start+'T00:00:00Z');
-    calendar.setAttribute('aria-label',open.getAttribute('aria-label'));
-    open.setAttribute('aria-expanded','true');
-    find.hidden=results.hidden=true;calendar.hidden=false;
-    draw(true);
-    calendar.scrollIntoView?.({block:'nearest'})
-   }
-   input.onkeydown=e=>{
-    if(e.key==='ArrowDown'&&e.altKey){e.preventDefault();show()}
-   };
-   input.onfocus=()=>hide();
-   return show
-  }
-  return {bind,hide}
- }
  async function collectPages(){
   const token=++loadToken,active=()=>token===loadToken;
   heading('Поиск заказов · '+periodLabel());
@@ -436,7 +309,7 @@
   await finish(note)
  }
  const pageSize=60;
- function choose(note='',source=CargoPdd.scan(document,seenCards)){
+ function choose(note='',source=adapter.current(shopAccount,null,plan?.known)){
   ++loadToken;
   const ready=source.cards.filter(c=>c.ready&&(!requested||requested.has(c.ready.id)));
   const {orders,loose}=market?{orders:[],loose:[]}:CargoPdd.issues(source,requested);
@@ -831,7 +704,7 @@
   const reset=button('Очистить и начать заново',async()=>{
    await tell('clear');
    if(token!==loadToken)return;
-   resetChoices();if(market){CargoPages.reset();market.clear()}importFile=null;range.from=range.to='';await refresh()
+   resetChoices();adapter.clear();importFile=null;range.from=range.to='';await refresh()
   },'plain');
   actions.append(destination,transfer,secondary,reset);
   panel.append(actions,notice)
@@ -853,18 +726,19 @@
  let disabled=false;
  ext.runtime.onMessage.addListener((m,sender,reply)=>{
   if(disabled)return;
-  if(m.type==='shop-disabled'&&m.market===(market?.source||'pdd')){
+  if(m.type==='shop-disabled'&&m.market===adapter.source){
    disabled=true;document.dispatchEvent(new Event('cargo-xxl-stop'));
    compact();host.remove();resetChoices();plan=requested=importFile=null;
-   if(market){CargoPages.reset();market.clear()}
+   adapter.clear();
    return
   }
   if(m.type==='open'){open();reply?.(true)}
-  if(m.type==='committed'){resetChoices();if(market){CargoPages.reset();market.clear()}plan=requested=null;seenCards.clear();compact()}
+  if(m.type==='committed'){resetChoices();adapter.clear();plan=requested=null;seenCards.clear();compact()}
  });
  window.addEventListener('pagehide',()=>{
+  if(disabled)return;
   compact();resetChoices();plan=requested=importFile=null;
-  if(market){CargoPages.reset();market.clear()}
+  adapter.clear();
  });
  compact();
  tell('intent').then(active=>{if(active)return open()}).catch(()=>{})

@@ -15,6 +15,9 @@
     ],
     "js": [
       "extract.js",
+      "protocol.js",
+      "orders-adapter.js",
+      "panel-calendar.js",
       "panel-style.js",
       "panel.js"
     ],
@@ -28,6 +31,9 @@
       "market-1688.js",
       "market.js",
       "market-pages.js",
+      "protocol.js",
+      "orders-adapter.js",
+      "panel-calendar.js",
       "panel-style.js",
       "panel.js"
     ],
@@ -41,6 +47,9 @@
       "market-taobao.js",
       "market.js",
       "market-pages.js",
+      "protocol.js",
+      "orders-adapter.js",
+      "panel-calendar.js",
       "panel-style.js",
       "panel.js"
     ],

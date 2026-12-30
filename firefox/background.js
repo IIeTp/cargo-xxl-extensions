@@ -36,8 +36,7 @@ async function sweep(closed){
 }
 function storageFailure(error){
  return /quota|QUOTA_BYTES|storage limit|maximum (?:size|capacity)/i.test(error?.message||'')||error?.name==='QuotaExceededError'
-  ?{code:'quota',tooLarge:true,error:'Не хватило памяти расширения. Скачай выбранные заказы или сократи период.'}
-  :{code:'storage',error:'Не удалось записать данные в хранилище браузера. Повтори попытку или скачай JSON.'}
+  ?CargoProtocol.failure('quota'):CargoProtocol.failure('storage')
 }
 function storeTemporary(key,value){
  return atomic(async()=>{
@@ -107,7 +106,7 @@ async function checkImport(origin,market){
 // Every source uses one recipient tab, the configured origin and a short-lived packet.
 async function deliverJob(tab,job,destination){
  const origin=await CargoServer.current();
- if(job.origin&&job.origin!==origin)return {error:'Сервер изменился. Начни выбор заказов заново.'};
+ if(job.origin&&job.origin!==origin)return CargoProtocol.failure('server');
  if(origin!==destination)return {changed:true};
  try{
   await checkImport(origin,job.market);
@@ -157,7 +156,7 @@ async function handle(message,sender){
   if(file?.format!=='cargo-xxl/dewu-review'||file.market!=='dewu'||file.version!==1||file.demo||
      file.timeZone!=='Asia/Shanghai'||!Array.isArray(file.orders)||!file.orders.length||file.orders.length>100000)return;
   if(space&&(!/^[a-f0-9]{24}$/.test(space)||(await planFor(origin,true)).space!==space))
-   return {error:'Рабочее пространство изменилось. Снова открой предпросмотр.'};
+   return CargoProtocol.failure('space');
   return deliverJob(tab,{id:crypto.randomUUID(),time:Date.now(),market:'dewu',origin,space,file},origin)
  }
  if(!sender.tab||sender.frameId!==0)return;
@@ -256,6 +255,7 @@ async function handle(message,sender){
 let tail=Promise.resolve();
 // Keep the reply channel open while storage or the network is pending.
 ext.runtime.onMessage.addListener((message,sender,reply)=>{
+ if(!CargoProtocol.accepts(message)){reply();return true}
  // A slow logistics response must not block other tabs or the transfer queue.
  if(message.type==='taobao-track'){
   lookupParcel(message,sender).then(reply,()=>reply({error:'bridge'}));

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const coreSource = fs.readFileSync(fileURLToPath(new URL('../firefox/dewu-core.js', import.meta.url)), 'utf8');
+const coreSource = ['dewu-storage','dewu-orders','dewu-core'].map(file=>fs.readFileSync(fileURLToPath(new URL('../firefox/'+file+'.js', import.meta.url)), 'utf8')).join('\n');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 function makeResponse(status, payload, ok = status >= 200 && status < 300, headers = {}) {

@@ -24,7 +24,7 @@ module.exports=async function verifyTransfer(file){
   assert.equal(target,server+'/api/health');assert.equal(opts.credentials,'omit');assert.ok(!opts.body);requests++;
   return Response.json({service:'cargo-xxl',protocol:1,...(version>=27?{imports:['dewu']}:{})})
  };
- vm.runInNewContext(read('server.js')+'\n'+read('background.js'),{browser:ext,URL,AbortSignal,crypto,fetch});
+ vm.runInNewContext(read('protocol.js')+'\n'+read('server.js')+'\n'+read('background.js'),{browser:ext,URL,AbortSignal,crypto,fetch});
  const call=(m,s=source)=>new Promise(resolve=>listener(m,s,resolve));
  for(const sender of [source,{url},{url,frameId:0}]){
   const t=await call({type:'dewu-target',tabId:9},sender);assert.equal(t.origin,server);assert.equal(t.space,id)
@@ -51,7 +51,7 @@ module.exports=async function verifyTransfer(file){
  const {document,Event}=parseHTML('<html><body><textarea id="pddInbox" data-ready="yes" data-space="'+space+'"></textarea></body></html>');
  const box=document.getElementById('pddInbox');
  let sends=0;box.addEventListener('input',()=>sends++);
- await vm.runInNewContext(read('deliver.js'),{document,Event,browser:{runtime:{sendMessage:m=>call(m,dest)}},location,setTimeout});
+ await vm.runInNewContext(read('protocol.js')+'\n'+read('deliver.js'),{document,Event,browser:{runtime:{sendMessage:m=>call(m,dest)}},location,setTimeout});
  assert.equal(sends,1);const handed=JSON.parse(box.value);
  assert.deepEqual(handed,job.file);assert.ok(!box.value.includes('EXCLUDED_FIELD'));
  box.dispatchEvent(new Event('cargo-xxl-saved'));await new Promise(r=>setImmediate(r));

@@ -5,7 +5,7 @@ const read=f=>fs.readFileSync(new URL('../firefox/'+f,import.meta.url),'utf8');
 const manifest=JSON.parse(read('manifest.json'));
 assert.equal(manifest.incognito,'not_allowed');
 assert.deepEqual(manifest.host_permissions,['http://127.0.0.1/*']);
-assert.deepEqual(manifest.content_scripts.map(s=>s.js),[['deliver.js']]);
+assert.deepEqual(manifest.content_scripts.map(s=>s.js),[['protocol.js','deliver.js']]);
 const scripts=new Map(),origins=new Set(),phone='personallyIdentifyingInfo',data=new Set();
 let allow=false;
 const disk={server:'https://cargo.example',dewuSession:{user:{userId:1,extra:'old'}}};

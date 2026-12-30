@@ -29,6 +29,7 @@ jobs:
           git diff --exit-code firefox/
           python3 extension/build.py
           npm run lint
+          node tests/test-protocol.mjs
           node tests/test-access.mjs
           node tests/test-session.mjs
           node --test tests/dewu-core.test.mjs
